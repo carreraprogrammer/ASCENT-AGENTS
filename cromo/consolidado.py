@@ -85,13 +85,31 @@ def build(api, day: date | None = None) -> dict:
              "Conclusiones del día, sin movimientos ni datos de cuentas.", "", "## Totales del mes", "",
              f"- Ingresos confirmados: {miles(balance.get('income_confirmed'))}",
              f"- Gastos confirmados: {miles(balance.get('expense_confirmed'))}",
-             f"- Gastos pendientes: {miles(balance.get('expense_pending'))}", "", "## Desviaciones", ""]
+             f"- Gastos pendientes: {miles(balance.get('expense_pending'))}"]
+    lines += moneda_lineas(balance)
+    lines += ["", "## Desviaciones", ""]
     lines += [f"- {nombre}: +{exceso} % sobre su presupuesto" for exceso, nombre in desviaciones] or ["- Ninguna categoría pasa su presupuesto."]
     lines += ["", "## Alertas", ""] + ([f"- {a}" for a in alertas] or ["- Ninguna."])
     lines += ["", "## Decisiones sugeridas", ""] + [f"- {d}" for d in decisiones]
     meta = {"project": "ascent", "type": "run", "date": day.isoformat(), "source": "cromo:ascent"}
     return {"path": f"projects/ascent/episodic/runs/{day.isoformat()}-consolidado.md", "frontmatter": meta,
             "body": "\n".join(lines)}
+
+
+def moneda_lineas(balance: dict) -> list[str]:
+    """ASC-6: el consolidado está en COP; si hay cuentas en otra moneda se dice cuántas y con qué TRM se
+    convirtieron, sin saldos ni montos (la regla de este archivo: nunca saldos de cuenta)."""
+    fx = balance.get("foreign_currency") or {}
+    cuentas = [c for c in fx.get("accounts") or [] if c.get("currency") and c.get("currency") != "COP"]
+    if not fx.get("includes_foreign") or not cuentas:
+        return []
+    por_moneda = defaultdict(int)
+    for c in cuentas:
+        por_moneda[c["currency"]] += 1
+    detalle = ", ".join(f"{n} cuenta{'s' if n > 1 else ''} en {cur}" for cur, n in sorted(por_moneda.items()))
+    fallback = any((c.get("exchange_rate") or {}).get("fallback") for c in cuentas)
+    trm = "la TRM del último día hábil (hoy no hubo TRM publicada)" if fallback else "la TRM de hoy"
+    return [f"- Montos en COP. El disponible incluye {detalle}, convertida(s) a COP con {trm}."]
 
 
 def _ultimo_dia_gmail(api, day: date) -> date | None:

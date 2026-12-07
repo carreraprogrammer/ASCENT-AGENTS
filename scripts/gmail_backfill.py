@@ -16,6 +16,11 @@ disco ni a logs; los lee el agente de la oficina, que decide cada transacción:
   python scripts/gmail_backfill.py --extract-bodies --account-id 42 --day-context 2026-09-17 --categories
   python scripts/gmail_backfill.py --hints --account-id 42 --merchants "COMERCIO A|COMERCIO B"
   python scripts/gmail_backfill.py --apply-decisions --account-id 42 [--dry-run] < decisiones.json
+
+ASC-6 (correos en USD): los correos que reconoce un adaptador de moneda (services/usd_adapters.py; hoy ARQ y
+uno genérico) no van al LLM: el backfill los aplica solo (ingreso o gasto en USD, conversión como traslado) y los
+cuenta en las columnas moneda/traslados/trasl_dup/revisar. En la oficina, --extract-bodies los marca con
+"currency_rule" y se aplican con {"email_id", "day", "decision": "adapter"}.
 """
 
 from __future__ import annotations
@@ -50,6 +55,10 @@ COLUMNS = [
     ("no_movement", "sin_mov"),
     ("errors", "errores"),
     ("skipped_by_cost", "fuera_tope"),
+    ("currency_rule", "moneda"),
+    ("transfers", "traslados"),
+    ("duplicate_transfer", "trasl_dup"),
+    ("needs_review", "revisar"),
 ]
 
 

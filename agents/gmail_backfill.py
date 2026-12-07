@@ -36,14 +36,17 @@ from agents.gmail_push import (
     COLOMBIA_TZ,
     SYSTEM_PROMPT,
     TOOLS,
+    _build_currency_tools,
     _build_tool_map,
     _fetch_day_transactions,
     _fetch_message,
     _prepare_email,
     _prepare_transaction,
     build_initial_message,
+    process_currency_email,
     process_emails,
 )
+from services.usd_adapters import parse_email as parse_currency_email
 
 logger = logging.getLogger(__name__)
 
@@ -225,6 +228,11 @@ STAT_KEYS = (
     "goal_link_stripped",  # payloads a los que se les quitó savings_goal_id / sinking_fund_id
     "errors",              # errores de herramienta o del LLM (por correo)
     "skipped_by_cost",     # correos de días que no entraron por --max-cost-usd
+    # ASC-6: adaptadores de moneda (sin LLM)
+    "currency_rule",       # correos resueltos por un adaptador de moneda (ingreso/gasto USD o conversión)
+    "transfers",           # traslados creados (conversión USD → COP)
+    "duplicate_transfer",  # traslados cuyo client_key ya existía (la API respondió created: false)
+    "needs_review",        # conversiones sin monto en pesos: no se escribe nada, se pide a Daniel
 )
 
 
@@ -242,6 +250,7 @@ class BackfillDeps:
     provider: object
     model: str | None = None
     send_summary: Callable[[dict], None] | None = None
+    build_currency_tools: Callable[[], dict] | None = None  # ASC-6; None → _build_currency_tools(notify=False)
 
 
 @dataclass
@@ -295,6 +304,44 @@ def _make_dry_run_recorder(counter: list[int]) -> Callable[[dict], dict]:
                 "payment_source": payload.get("payment_source")}
 
     return create_transaction
+
+
+def _dry_run_transfer(counter: list[int]) -> Callable[[dict], dict]:
+    """create_transfer de --dry-run: no escribe; cuenta como creado."""
+
+    def create_transfer(_payload: dict) -> dict:
+        counter[0] += 1
+        return {"ok": True, "created": True, "id": f"dry-run-transfer-{counter[0]}"}
+
+    return create_transfer
+
+
+def currency_tools_for(account_id, deps: "BackfillDeps", dry_run: bool) -> dict:
+    tools = dict(deps.build_currency_tools() if deps.build_currency_tools
+                 else _build_currency_tools(account_id, notify=False))
+    tools["ask_review"] = None  # el backfill no avisa por movimiento: lo cuenta en needs_review
+    if dry_run:
+        tools["create_transfer"] = _dry_run_transfer([0])
+    return tools
+
+
+def apply_currency_email(event, email: dict, *, day: date, create_transaction: Callable[[dict], dict],
+                         currency_tools: dict, stats: dict) -> dict:
+    """ASC-6: aplica un correo de un adaptador de moneda y cuenta el resultado. create_transaction es la
+    envoltura guarded_create (ya cuenta created/pending/duplicate_id)."""
+    stats["currency_rule"] += 1
+    res = process_currency_email(event, email, create_transaction=create_transaction,
+                                 currency_tools=currency_tools, day=day)
+    if res.get("needs_review"):
+        stats["needs_review"] += 1
+    elif res.get("transfer"):
+        if res.get("created"):
+            stats["transfers"] += 1
+        elif res.get("already_existed"):
+            stats["duplicate_transfer"] += 1
+        elif not res.get("ok"):
+            stats["errors"] += 1
+    return res
 
 
 def guarded_create(inp: dict, *, inner_create: Callable[[dict], dict], known_ids: set[str], stats: dict,
@@ -363,6 +410,7 @@ def run_backfill(
 
     # 2. Gmail (lectura) y filtros previos al LLM, día por día.
     pending_by_day: dict[date, list[dict]] = {}
+    currency_by_day: dict[date, list[tuple[dict, object]]] = defaultdict(list)
     for d in days:
         stats = result.months[month_key(d)]
         ids = deps.list_message_ids(d)
@@ -385,6 +433,10 @@ def run_backfill(
             email, _reason = _prepare_email(msg)
             if email is None:
                 stats["guard_email"] += 1
+                continue
+            event = parse_currency_email(email)
+            if event is not None:  # ASC-6: lo resuelve el adaptador de moneda, sin LLM ni costo
+                currency_by_day[d].append((email, event))
                 continue
             if email.get("force_pending"):
                 stats["force_pending"] += 1
@@ -412,6 +464,8 @@ def run_backfill(
     result.estimated_cost_usd = sum(estimates[d] for d in selected)
 
     if no_llm:
+        for d, items in currency_by_day.items():
+            result.months[month_key(d)]["currency_rule"] += len(items)
         for d in selected:
             for batch in _batches(pending_by_day[d], BATCH_SIZE):
                 p, c = estimate_batch_tokens(batch)
@@ -429,6 +483,19 @@ def run_backfill(
     base_tools = deps.build_tool_map()
     inner_create = _make_dry_run_recorder(dry_counter) if dry_run else base_tools["create_transaction"]
     run_rows: dict[date, list[dict]] = defaultdict(list)  # creadas en esta corrida, por día
+
+    # 3b. ASC-6: correos de los adaptadores de moneda, día por día (sin LLM; no cuentan para el tope de costo).
+    if currency_by_day:
+        currency_tools = currency_tools_for(account_id, deps, dry_run)
+        for d in sorted(currency_by_day):
+            stats = result.months[month_key(d)]
+            for email, event in currency_by_day[d]:
+                def create_transaction(inp: dict, _d=d, _stats=stats) -> dict:
+                    return guarded_create(inp, inner_create=inner_create, known_ids=known_ids, stats=_stats,
+                                          day=_d, day_rows=run_rows[_d], created_ids=result.created_ids,
+                                          dry_run=dry_run)
+                apply_currency_email(event, email, day=d, create_transaction=create_transaction,
+                                     currency_tools=currency_tools, stats=stats)
 
     stopped = False
     for d in selected:
@@ -524,6 +591,7 @@ def default_deps(account_id: int, access_token: str, *, extra_query: str = "", l
         fetch_message=lambda mid: _fetch_message(access_token, mid),
         fetch_month_rows=lambda y, m: fetch_month_rows(account_id, y, m),
         build_tool_map=lambda: _build_tool_map(account_id, notify=False),
+        build_currency_tools=lambda: _build_currency_tools(account_id, notify=False),
         provider=build_llm_provider() if llm else None,
         model=resolve_llm_model() if llm else None,
         send_summary=default_send_summary(account_id),

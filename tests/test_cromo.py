@@ -152,3 +152,23 @@ def test_the_summary_goes_to_the_brain_with_the_machine_client(monkeypatch):
 
 def test_email_stays_off():
     assert consolidado.POR_CORREO is False
+
+
+def test_the_daily_summary_says_usd_accounts_are_converted_without_balances():
+    """ASC-6: el consolidado está en COP e indica las cuentas en USD convertidas, sin saldos ni montos USD."""
+    from datetime import date
+
+    class UsdApi(FakeApi):
+        def get_summary(self, m, y):
+            summary = super().get_summary(m, y)
+            summary["balance"]["foreign_currency"] = {
+                "includes_foreign": True, "note": "Incluye 850,00 USD a TRM de hoy (3.476,00)",
+                "accounts": [{"id": 2, "name": "ARQ", "currency": "USD", "balance": 850.0, "balance_cop": 2954600,
+                              "exchange_rate": {"rate": 3476.0, "fallback": True, "source_date": "2026-11-14"}}]}
+            return summary
+
+    body = consolidado.build(UsdApi(), date(2026, 11, 15))["body"]
+    assert "Montos en COP" in body and "1 cuenta en USD" in body and "último día hábil" in body
+    assert "850" not in body and "2954600" not in body and "2.955" not in body   # sin saldos de cuenta
+    plain = consolidado.build(FakeApi(), date(2026, 11, 15))["body"]
+    assert "cuenta en USD" not in plain
