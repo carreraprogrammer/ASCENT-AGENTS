@@ -79,9 +79,9 @@ MANIFEST = {
                          "en": "Records an account's real starting balance."}},
         {"name": "convertir_en_traslado", "access": "write",
          "description": {"es": "Registra un traslado entre tus cuentas, o convierte en traslado un movimiento mal "
-                               "registrado.",
+                               "registrado (sin borrarlo).",
                          "en": "Records a transfer between your accounts, or turns a mis-recorded transaction into "
-                               "one."}},
+                               "one (without deleting it)."}},
     ],
     "scope_descriptions": {
         "ascent:read": {"es": "Leer tus finanzas en Ascent: movimientos, resúmenes, deudas, obligaciones, presupuesto "

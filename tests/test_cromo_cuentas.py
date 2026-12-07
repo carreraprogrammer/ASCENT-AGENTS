@@ -137,3 +137,10 @@ def test_listar_transacciones_shows_currency_native_amount_and_account(monkeypat
         row = payload(call(client, "listar_transacciones", {"desde": "2026-12-01", "hasta": "2026-12-31"}))["movimientos"][0]
     assert row["moneda"] == "USD" and row["monto_original"] == 1000.0
     assert row["cuenta"] == {"id": 2, "nombre": "ARQ", "moneda": "USD"}
+
+
+def test_the_tool_descriptions_say_conversion_keeps_the_movements():
+    with make_client() as client:
+        tools = {t["name"]: t["description"] for t in rpc(client, brain_token(), "tools/list")["tools"]}
+    assert "no borra" in tools["convertir_en_traslado"].lower() and "quita" not in tools["convertir_en_traslado"]
+    assert "transfer" in tools["listar_transacciones"]

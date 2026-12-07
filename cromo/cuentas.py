@@ -66,9 +66,10 @@ def register(mcp, ayuda: Ayudantes) -> list:
         """Traslado entre cuentas propias (p. ej. Davivienda → Nu, o USD → COP). No es ingreso ni gasto.
 
         Con transaccion_ids (uno o dos: el gasto y, si existe, el ingreso espejo) convierte movimientos ya registrados:
-        crea el traslado con sus montos y fecha y los quita de ingresos y gastos (la copia completa queda en la
-        auditoría). Convertir otra vez los mismos no hace nada. No convierte movimientos ligados a una deuda u
-        obligación: primero reclasificar_transaccion para desvincularlos.
+        crea el traslado con sus montos y fecha. No borra nada: los movimientos se conservan con estado "transfer" y
+        dejan de contar como ingreso o gasto (el saldo se mueve una sola vez, por el traslado). Convertir otra vez los
+        mismos no hace nada. No convierte movimientos ligados a una deuda u obligación: primero
+        reclasificar_transaccion para desvincularlos.
 
         Sin transaccion_ids registra un traslado nuevo: monto_origen y la cuenta de origen (cuenta_origen_id o
         moneda_origen) son obligatorios; el destino por defecto es la cuenta principal. Entre monedas distintas pasa los

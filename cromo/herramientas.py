@@ -151,7 +151,8 @@ def register(mcp, ayuda: Ayudantes) -> list:
                              medio_de_pago: str | None = None, texto: str | None = None, pagina: int = 1,
                              por_pagina: int = 50) -> dict:
         """Movimientos entre desde y hasta (YYYY-MM-DD, inclusive), del más reciente al más antiguo, paginados.
-        Filtros: tipo (expense|income), estado (confirmed|pending), categoria (gaveta: código o id), subcategoria
+        Filtros: tipo (expense|income), estado (confirmed|pending|transfer: convertido en traslado, no cuenta como
+        ingreso ni gasto), categoria (gaveta: código o id), subcategoria
         (código o id), medio_de_pago (credit_card|debit|cash), texto (en el concepto). Cada movimiento trae id, fecha,
         hora si existe, monto (COP), concepto, gaveta y subcategoría, medio de pago, estado y la deuda, obligación o
         fuente de ingreso a la que está ligado."""
