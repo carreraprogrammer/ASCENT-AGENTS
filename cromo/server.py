@@ -30,7 +30,7 @@ from mcp.server.auth.settings import AuthSettings
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
-from cromo import herramientas
+from cromo import cuentas, herramientas
 from cromo.tokens import ASCENT_RESOURCE, BRAIN_ISSUER, BrainTokenVerifier
 
 READ, WRITE = "ascent:read", "ascent:write"
@@ -197,8 +197,10 @@ def make_server(api_factory, verifier: BrainTokenVerifier | None = None, issuer:
     for tool in (resumen_mes, gasto_por_categoria, obligaciones_proximas, ultimos_movimientos):
         mcp.add_tool(tool)
     # ASC-7: las herramientas para organizar las finanzas (y registrar_gasto, ahora auditado e idempotente).
-    # ASC-6 registra las de cuentas (cuentas_y_saldos, crear_cuenta, registrar_saldo_inicial, convertir_en_traslado)
-    # de la misma forma, en su propio módulo.
-    herramientas.register(mcp, account_api, in_demo=in_demo, need=need, today=today, read=READ, write=WRITE,
-                          demo_read_only=DEMO_READ_ONLY)
+    # Sobre ASC-6, las de cuentas (cuentas_y_saldos, crear_cuenta, registrar_saldo_inicial, convertir_en_traslado)
+    # en cromo/cuentas.py, con los mismos Ayudantes.
+    ayuda = herramientas.Ayudantes(account_api, in_demo=in_demo, need=need, today=today, read=READ, write=WRITE,
+                                   demo_read_only=DEMO_READ_ONLY)
+    herramientas.register(mcp, ayuda)
+    cuentas.register(mcp, ayuda)
     return mcp

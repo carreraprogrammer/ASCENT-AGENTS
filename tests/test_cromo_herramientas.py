@@ -146,7 +146,8 @@ def test_the_manifest_lists_exactly_the_server_tools_with_their_access():
         names = {t["name"] for t in rpc(client, brain_token(), "tools/list")["tools"]}
     listed = {t["name"]: t["access"] for t in MANIFEST["tools"]}
     assert set(listed) == names
-    assert {n for n, a in listed.items() if a == "write"} == WRITE_TOOLS | {"registrar_gasto"}
+    assert {n for n, a in listed.items() if a == "write"} == WRITE_TOOLS | {"crear_cuenta", "registrar_saldo_inicial",
+                                                                          "convertir_en_traslado"}
     assert all(t["description"]["es"] and t["description"]["en"] for t in MANIFEST["tools"])
 
 
@@ -166,7 +167,8 @@ def test_listar_transacciones_filters_paginates_and_returns_the_classification()
                    "concepto": SECRET, "tipo": "expense", "estado": "pending", "medio_de_pago": "debit",
                    "gaveta": "Flexible", "gaveta_codigo": "discretionary", "subcategoria": "Transporte",
                    "subcategoria_codigo": "transporte", "deuda": {"id": 5, "nombre": "iPhone"},
-                   "obligacion": None, "fuente_de_ingreso": None, "cuenta": None, "origen": "gmail"}
+                   "obligacion": None, "fuente_de_ingreso": None, "monto_original": None, "cuenta": None,
+                   "origen": "gmail"}
     assert out["pagina"] == 1 and out["total"] == 3 and out["hay_mas"] is True and out["moneda"] == "COP"
 
 
@@ -214,7 +216,8 @@ def test_fuentes_de_ingreso():
         out = payload(call(client, "fuentes_de_ingreso"))
     assert out["fuentes"][0] == {"id": 2, "nombre": "Salario", "monto_esperado": 5000000, "dia_desde": 28,
                                  "dia_hasta": 30, "clasificacion": "base", "cadencia": "monthly", "variable": False,
-                                 "confiabilidad": 100, "activa": True, "moneda": "COP"}
+                                 "confiabilidad": 100, "activa": True, "moneda": "COP",
+                                 "monto_esperado_nativo": None}
 
 
 @pytest.mark.parametrize("name", sorted(WRITE_TOOLS))

@@ -13,9 +13,8 @@ natural de la operación). No hay herramientas de borrado: borrar sigue siendo s
 Modo demo: las lecturas van a la cuenta demo (cromo.server.make_server.account_api) y las escrituras se rechazan antes
 de tocar cualquier cuenta. Nada de lo que entra o sale de estas herramientas se escribe en logs.
 
-Costura para ASC-6 (cuentas y monedas): cuentas_y_saldos, crear_cuenta, registrar_saldo_inicial y
-convertir_en_traslado se registran igual que estas (leer/escribir de abajo) en su propio módulo. Las filas ya llevan
-"cuenta" (None hasta que la API la dé) y "moneda" (la de la fila si la API la da, si no COP).
+ASC-6 (cuentas y monedas): cuentas_y_saldos, crear_cuenta, registrar_saldo_inicial y convertir_en_traslado viven en
+cromo/cuentas.py con los mismos Ayudantes. Las filas llevan "moneda", "monto_original" y "cuenta" cuando la API los da.
 """
 import hashlib
 import json
@@ -56,6 +55,13 @@ def _error(e: CromoApiError, demo_read_only: str) -> ToolError:
     return ToolError(f"Ascent respondió {e.status}")
 
 
+def _cuenta(cuenta: dict | None) -> dict | None:
+    """ASC-6: la cuenta de dinero de un movimiento (None si la API aún no la da: es la Principal, en COP)."""
+    if not cuenta:
+        return None
+    return {"id": cuenta.get("id"), "nombre": cuenta.get("name"), "moneda": cuenta.get("currency")}
+
+
 def _moneda(fila: dict, por_defecto: str = COP) -> str:
     return fila.get("currency") or por_defecto
 
@@ -81,47 +87,62 @@ def _paginar(items: list, pagina: int, por_pagina: int) -> tuple[list, dict]:
                                                 "hay_mas": inicio + por_pagina < len(items)}
 
 
-def register(mcp, account_api, *, in_demo, need, today, read: str, write: str, demo_read_only: str) -> list:
-    """Agrega las herramientas de ASC-7 al servidor. account_api() da el adaptador de la cuenta que toca (la demo si
-    el token trae demo: true). Devuelve las funciones registradas."""
+class Ayudantes:
+    """leer, listado y escribir: el camino común de las herramientas del cromo (scopes, demo, errores de la API sin
+    datos, auditoría e idempotencia). Lo usan este módulo y cromo/cuentas.py (ASC-6)."""
 
-    def leer(path: str, params: dict) -> dict:
-        need(read)
+    def __init__(self, account_api, *, in_demo, need, today, read: str, write: str, demo_read_only: str):
+        self.account_api, self.in_demo, self.need, self.today = account_api, in_demo, need, today
+        self.read, self.write, self.demo_read_only = read, write, demo_read_only
+
+    def leer(self, path: str, params: dict) -> dict:
+        self.need(self.read)
         try:
-            return account_api().cromo_get(path, params)
+            return self.account_api().cromo_get(path, params)
         except CromoApiError as e:
-            raise _error(e, demo_read_only) from None
+            raise _error(e, self.demo_read_only) from None
         except httpx.HTTPError:
             raise ToolError("Ascent no respondió") from None
 
-    def listado(metodo: str) -> list:
-        need(read)
+    def listado(self, metodo: str):
+        self.need(self.read)
         try:
-            return getattr(account_api(), metodo)()
+            return getattr(self.account_api(), metodo)()
         except httpx.HTTPError:
             raise ToolError("Ascent no respondió") from None
 
-    def escribir(herramienta: str, path: str, cuerpo: dict, clave: str | None = None, derivar_clave: bool = False) -> dict:
-        if in_demo():                                     # antes de resolver cualquier cuenta
-            raise ToolError(demo_read_only)
-        need(write)
+    def puede_escribir(self) -> None:
+        if self.in_demo():                                # antes de resolver cualquier cuenta
+            raise ToolError(self.demo_read_only)
+        self.need(self.write)
+
+    def escribir(self, herramienta: str, path: str, cuerpo: dict, clave: str | None = None,
+                 derivar_clave: bool = False) -> dict:
+        self.puede_escribir()
         token = get_access_token()
         actor = str(getattr(token, "subject", None) or "desconocido")
         if not clave and derivar_clave:
-            # Un reintento idéntico el mismo día repite la respuesta en vez de duplicar el movimiento.
-            huella = json.dumps([herramienta, cuerpo, actor, today().isoformat()], sort_keys=True, ensure_ascii=False)
+            # Un reintento idéntico el mismo día repite la respuesta en vez de duplicar el registro.
+            huella = json.dumps([herramienta, cuerpo, actor, self.today().isoformat()], sort_keys=True, ensure_ascii=False)
             clave = "auto:" + hashlib.sha256(huella.encode()).hexdigest()[:40]
         try:
-            respuesta = account_api().cromo_write(path, cuerpo, actor=actor, client_id=getattr(token, "client_id", None),
-                                                  idempotency_key=clave)
+            respuesta = self.account_api().cromo_write(path, cuerpo, actor=actor,
+                                                       client_id=getattr(token, "client_id", None),
+                                                       idempotency_key=clave)
         except CromoApiError as e:
-            raise _error(e, demo_read_only) from None
+            raise _error(e, self.demo_read_only) from None
         except httpx.HTTPError:
             raise ToolError("Ascent no respondió; reintenta con la misma clave_idempotencia") from None
         data = respuesta.get("data", respuesta) if isinstance(respuesta, dict) else {}
         return {"cambio": bool(data.get("changed")), "repetida": bool(data.get("replayed")),
                 "creado": bool(data.get("created")), "id": data.get("record_id"),
                 "auditoria": data.get("audit_event_id"), "clave_idempotencia": clave, "registro": data.get("record")}
+
+
+def register(mcp, ayuda: Ayudantes) -> list:
+    """Agrega las herramientas de ASC-7 al servidor con los Ayudantes del cromo (su account_api() da el adaptador de
+    la cuenta que toca: la demo si el token trae demo: true). Devuelve las funciones registradas."""
+    leer, listado, escribir, today = ayuda.leer, ayuda.listado, ayuda.escribir, ayuda.today
 
     # --- lectura ---------------------------------------------------------------------------------------------------
 
@@ -151,7 +172,8 @@ def register(mcp, account_api, *, in_demo, need, today, read: str, write: str, d
                     "gaveta": cat.get("name"), "gaveta_codigo": cat.get("code"), "subcategoria": sub.get("name"),
                     "subcategoria_codigo": sub.get("code"), "deuda": ligado(t.get("debt")),
                     "obligacion": ligado(t.get("recurring_obligation")),
-                    "fuente_de_ingreso": ligado(t.get("income_source")), "cuenta": t.get("account"),
+                    "fuente_de_ingreso": ligado(t.get("income_source")), "monto_original": t.get("original_amount"),
+                    "cuenta": _cuenta(t.get("financial_account")),
                     "origen": t.get("source")}
 
         return {"movimientos": [fila(t) for t in respuesta.get("data") or []], "pagina": meta.get("page"),
@@ -223,7 +245,8 @@ def register(mcp, account_api, *, in_demo, need, today, read: str, write: str, d
                   "dia_desde": s.get("expected_day_from"), "dia_hasta": s.get("expected_day_to"),
                   "clasificacion": s.get("classification"), "cadencia": s.get("cadence"),
                   "variable": s.get("is_variable"), "confiabilidad": s.get("reliability_score"),
-                  "activa": s.get("active"), "moneda": _moneda(s)}
+                  "activa": s.get("active"), "moneda": _moneda(s),
+                  "monto_esperado_nativo": s.get("expected_amount_native")}
                  for s in listado("get_income_sources")]
         pagina_filas, meta = _paginar(filas, pagina, por_pagina)
         return {"fuentes": pagina_filas, **meta}
@@ -256,9 +279,7 @@ def register(mcp, account_api, *, in_demo, need, today, read: str, write: str, d
 
     def _registrar(herramienta: str, path: str, monto: int, concepto: str, fecha: str | None, extra: dict,
                    clave: str | None) -> dict:
-        if in_demo():
-            raise ToolError(demo_read_only)
-        need(write)
+        ayuda.puede_escribir()
         if int(monto) <= 0:
             raise ToolError("el monto debe ser positivo")
         cuerpo = _sin_nulos({"amount": int(monto), "concept": str(concepto).strip()[:200],
