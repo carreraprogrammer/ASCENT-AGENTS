@@ -93,6 +93,8 @@ class FakeWorld:
         self.post_calls: list[tuple[str, dict]] = []
         self.next_id = 1000
         self.hints: dict[str, dict] = {}  # comercio → data de classification_hints
+        self.income_sources: list[dict] = []  # ASC-6: filas JSON:API de /income_sources
+        self.transfers: dict[str, dict] = {}  # ASC-6: client_key → traslado creado
 
     # -- helpers --
     def add_message(self, email: dict) -> None:
@@ -119,6 +121,9 @@ class FakeWorld:
 
     def created_rows(self) -> list[dict]:
         return [p for (u, p) in self.post_calls if u.endswith("/api/v1/transactions")]
+
+    def transfer_posts(self) -> list[dict]:
+        return [p for (u, p) in self.post_calls if u.endswith("/api/v1/account_transfers")]
 
     def ui_events(self) -> list[dict]:
         return [p for (u, p) in self.post_calls if u.endswith("/api/v1/agent_events")]
@@ -177,6 +182,8 @@ class FakeWorld:
         if path.endswith("/classification_hints"):
             default = {"merchant": params.get("merchant"), "candidates": [], "samples": 0, "dominant": None}
             return FakeResponse(200, {"data": self.hints.get(params.get("merchant"), default)})
+        if path.endswith("/api/v1/income_sources"):
+            return FakeResponse(200, {"data": self.income_sources})
         if path.endswith("/api/v1/agent/accounts/demo"):
             return FakeResponse(200, {"data": {"id": 99, "demo": True}})
         return FakeResponse(404, {})
@@ -197,9 +204,21 @@ class FakeWorld:
                                        status=json.get("status", "confirmed"))
             row["attributes"]["subcategory_code"] = json.get("subcategory_code")
             row["attributes"]["payment_source"] = json.get("payment_source")
+            row["attributes"]["currency"] = json.get("currency", "COP")
+            row["attributes"]["income_source_id"] = json.get("income_source_id")
             return FakeResponse(201, {"data": row})
         if path.endswith("/api/v1/agent_events"):
             return FakeResponse(201, {"data": {"id": "e1"}})
+        if path.endswith("/api/v1/account_transfers"):  # ASC-6: idempotente por client_key
+            key = json.get("client_key")
+            if key in self.transfers:
+                return FakeResponse(200, {"data": {**self.transfers[key],
+                                                   "attributes": {**self.transfers[key]["attributes"], "created": False}}})
+            self.next_id += 1
+            row = {"id": str(self.next_id), "type": "account_transfers",
+                   "attributes": {**json, "created": True, "fee_amount_cop": 0}}
+            self.transfers[key] = row
+            return FakeResponse(201, {"data": row})
         return FakeResponse(404, {})
 
     def forbid(self, *_a, **_kw):
@@ -256,3 +275,67 @@ class ScriptedProvider:
 
     def simple_complete(self, *a, **kw):
         return ""
+
+
+# ── ASC-6: correos en USD (ficticios; ARQ es el proveedor real de la cuenta en USD) ────────────────
+ARQ_GEM_INCOME = {
+    "id": "m-arq-gem",
+    "from": "ARQ <notifications@arqfinance.com>",
+    "subject": "You received 850 USD from GEM FIRE &amp; SECURITY LLC",
+    "body": "You received 850 USD from GEM FIRE & SECURITY LLC. The funds are now available in your USD account.",
+}
+ARQ_OTHER_INCOME = {
+    "id": "m-arq-otro",
+    "from": "ARQ <notifications@arqfinance.com>",
+    "subject": "You received 1,250.75 USD from CLIENTE FICTICIO INC",
+    "body": "You received 1,250.75 USD from CLIENTE FICTICIO INC.",
+}
+ARQ_MARKETING = [
+    {"id": "m-arq-verify", "from": "ARQ <hello@arqfinance.com>", "subject": "Verify your email",
+     "body": "Please verify your email address to continue."},
+    {"id": "m-arq-welcome", "from": "ARQ <hello@arqfinance.com>", "subject": "Welcome to ARQ!",
+     "body": "Welcome! We are happy to have you."},
+    {"id": "m-arq-details", "from": "ARQ <hello@arqfinance.com>",
+     "subject": "Your U.S. account details are available", "body": "Your routing and account numbers are ready."},
+    {"id": "m-arq-lista", "from": "ARQ <hola@arqfinance.com>", "subject": "Tu cuenta está lista.",
+     "body": "Ya puedes recibir pagos en dólares."},
+    {"id": "m-arq-recarga", "from": "ARQ <hola@arqfinance.com>", "subject": "Recarga tu cuenta.",
+     "body": "Agrega fondos a tu cuenta en minutos."},
+    {"id": "m-arq-earn", "from": "ARQ <hello@arqfinance.com>", "subject": "Start earning 4% on your USDs.",
+     "body": "Your USD balance can earn yield."},
+    {"id": "m-arq-referral", "from": "ARQ <hello@arqfinance.com>", "subject": "Invite friends and get $20 USD",
+     "body": "Refer a friend and you both get $20 USD when they sign up."},
+]
+ARQ_CONVERSION = {
+    "id": "m-arq-conv",
+    "from": "ARQ <notifications@arqfinance.com>",
+    "subject": "You converted 1,000.00 USD to COP",
+    "body": "You converted 1,000.00 USD to COP 3.900.000,00. The pesos were sent to your Davivienda account.",
+}
+ARQ_CONVERSION_NO_COP = {
+    "id": "m-arq-conv-sin-cop",
+    "from": "ARQ <notifications@arqfinance.com>",
+    "subject": "Your withdrawal is on the way",
+    "body": "Your withdrawal of 500 USD to your Colombian bank account is on the way.",
+}
+ARQ_CARD = {
+    "id": "m-arq-card",
+    "from": "ARQ <notifications@arqfinance.com>",
+    "subject": "Card purchase approved",
+    "body": "Your card purchase of 19.99 USD at TIENDA ONLINE FICTICIA was approved.",
+}
+BANK_MONETIZATION = {
+    "id": "m-banco-monetizacion",
+    "from": "Banco Ficticio <alertas@banco.test>",
+    "subject": "Monetización de divisas",
+    "body": "Monetización de divisas por US$ 1.700,50. Valor abonado $6.500.000 en tu cuenta de ahorros.",
+}
+BANK_USD_INCOME = {
+    "id": "m-banco-giro",
+    "from": "Banco Ficticio <alertas@banco.test>",
+    "subject": "Recibiste un giro del exterior",
+    "body": "Recibiste un giro por USD 300.00 de CLIENTE FICTICIO.",
+}
+GEM_SOURCE = {"id": "31", "type": "income_sources",
+              "attributes": {"name": "GEM Fire & Security", "currency": "USD", "active": True,
+                             "expected_amount": 5909200, "expected_amount_native": 1700.0}}
