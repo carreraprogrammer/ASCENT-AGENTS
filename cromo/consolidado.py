@@ -17,7 +17,7 @@ import json
 import logging
 import os
 from collections import defaultdict
-from datetime import date
+from datetime import date, timedelta
 
 import httpx
 
@@ -26,6 +26,8 @@ from cromo.tokens import BRAIN_ISSUER
 
 log = logging.getLogger(__name__)
 POR_CORREO = os.environ.get("CONSOLIDADO_POR_CORREO", "false").lower() == "true"   # apagado: TCW-1
+# ASC-5: días sin ningún movimiento de Gmail, con el token sano, antes de avisar (watch vencido o push caído).
+SILENCIO_GMAIL_DIAS = 3
 
 
 def miles(amount) -> str:
@@ -64,6 +66,8 @@ def build(api, day: date | None = None) -> dict:
         alertas.append(f"{len(proximas)} obligación(es) recurrente(s) vencen en los próximos 3 días.")
     if pendientes:
         alertas.append(f"{pendientes} movimiento(s) pendientes de confirmar.")
+    gmail = gmail_alertas(api, day)
+    alertas += gmail
 
     decisiones = []
     for exceso, nombre in desviaciones[:3]:
@@ -72,6 +76,8 @@ def build(api, day: date | None = None) -> dict:
         decisiones.append("Aplazar gastos no esenciales hasta el próximo ingreso.")
     if pendientes:
         decisiones.append("Confirmar o descartar los movimientos pendientes.")
+    if gmail:
+        decisiones.append("Reconectar Gmail en ascent.thecyborgway.dev y pedir el backfill de los días sin registrar.")
     if not decisiones:
         decisiones.append("Sin cambios: el mes va dentro de lo previsto.")
 
@@ -86,6 +92,48 @@ def build(api, day: date | None = None) -> dict:
     meta = {"project": "ascent", "type": "run", "date": day.isoformat(), "source": "cromo:ascent"}
     return {"path": f"projects/ascent/episodic/runs/{day.isoformat()}-consolidado.md", "frontmatter": meta,
             "body": "\n".join(lines)}
+
+
+def _ultimo_dia_gmail(api, day: date) -> date | None:
+    """El día del último movimiento con source=gmail en este mes o el anterior (solo la fecha)."""
+    previo = day.replace(day=1) - timedelta(days=1)
+    last = None
+    for m, y in ((previo.month, previo.year), (day.month, day.year)):
+        for txn in api.get_transactions(m, y):
+            attrs = txn.get("attributes", txn)
+            if attrs.get("source") != "gmail":
+                continue
+            try:
+                d = date.fromisoformat(str(attrs.get("date"))[:10])
+            except ValueError:
+                continue
+            if d <= day and (last is None or d > last):
+                last = d
+    return last
+
+
+def gmail_alertas(api, day: date) -> list[str]:
+    """ASC-5: avisa cuando Gmail deja de registrar movimientos, en vez de dejar los totales en cero.
+    Mira el token (refresh revocado o vencido → la API responde error) y, con el token sano, el silencio:
+    ningún movimiento de Gmail en SILENCIO_GMAIL_DIAS días (watch vencido). Nunca escribe el token."""
+    get_token = getattr(api, "get_gmail_token", None)
+    if get_token is None:
+        return []
+    last = _ultimo_dia_gmail(api, day)
+    desde = (last + timedelta(days=1)).isoformat() if last else "una fecha desconocida"
+    try:
+        conn = get_token()
+    except httpx.HTTPStatusError:
+        return [f"Gmail desconectado desde {desde}: los movimientos de esos días no se están registrando."]
+    except Exception as exc:   # noqa: BLE001 — el consolidado sale igual; solo se dice que no se pudo mirar
+        log.warning(json.dumps({"event": "consolidado", "gmail_check": type(exc).__name__}))
+        return ["No se pudo comprobar la conexión de Gmail hoy."]
+    if not conn:
+        return ["Gmail no está conectado: los movimientos de los correos no se están registrando."]
+    if last is None or (day - last).days >= SILENCIO_GMAIL_DIAS:
+        return [f"No entra ningún movimiento de Gmail desde {desde}, aunque el token responde: "
+                "revisar el watch de Gmail (la suscripción push)."]
+    return []
 
 
 def _vence_en(obligation: dict, day: date, dias: int) -> bool:
