@@ -58,7 +58,8 @@ app.include_router(agents.router)
 app.include_router(errors.router)
 
 
-app.router.routes.extend(cromo_app.routes)   # /mcp y /.well-known/oauth-protected-resource/mcp
+# /mcp y /.well-known/oauth-protected-resource/mcp: la app del cromo se monta completa al final del archivo (con su
+# middleware de autenticación). ASC-7: antes se copiaban solo sus rutas y /mcp respondía 401 a todo token.
 
 
 @app.get("/.well-known/cromo.json")
@@ -91,3 +92,8 @@ async def global_exception_handler(request, exc):
     except Exception as notify_err:
         logger.error("[main] error notifier failed: %s", notify_err)
     return JSONResponse(status_code=500, content={"ok": False, "error": "Internal server error"})
+
+
+# ── Cromo (ASC-7): montado al final para no tapar las rutas de arriba. Se monta la app completa y no solo sus rutas:
+# su middleware (BearerAuthBackend + AuthContextMiddleware) es lo que valida el token del cerebro en /mcp.
+app.mount("", cromo_app)
