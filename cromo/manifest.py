@@ -68,6 +68,20 @@ MANIFEST = {
         {"name": "fijar_presupuesto", "access": "write",
          "description": {"es": "Fija el presupuesto del mes de una categoría.",
                          "en": "Sets a category's budget for a month."}},
+        # Sobre ASC-6: cuentas de dinero en COP y USD.
+        {"name": "cuentas_y_saldos", "access": "read",
+         "description": {"es": "Tus cuentas, su saldo en su moneda y el total en pesos.",
+                         "en": "Your accounts, their balance in their currency and the total in pesos."}},
+        {"name": "crear_cuenta", "access": "write",
+         "description": {"es": "Crea una cuenta (COP o USD).", "en": "Creates an account (COP or USD)."}},
+        {"name": "registrar_saldo_inicial", "access": "write",
+         "description": {"es": "Registra el saldo inicial real de una cuenta.",
+                         "en": "Records an account's real starting balance."}},
+        {"name": "convertir_en_traslado", "access": "write",
+         "description": {"es": "Registra un traslado entre tus cuentas, o convierte en traslado un movimiento mal "
+                               "registrado (sin borrarlo).",
+                         "en": "Records a transfer between your accounts, or turns a mis-recorded transaction into "
+                               "one (without deleting it)."}},
     ],
     "scope_descriptions": {
         "ascent:read": {"es": "Leer tus finanzas en Ascent: movimientos, resúmenes, deudas, obligaciones, presupuesto "
