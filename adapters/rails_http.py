@@ -44,6 +44,45 @@ def build_service_headers() -> dict:
     }
 
 
+class _HideCromoQuery(logging.Filter):
+    """ASC-7: httpx registra cada URL en INFO. En /api/v1/cromo/* la consulta lleva los argumentos de las herramientas
+    (texto buscado, fechas, filtros): se quita del registro antes de que llegue a cualquier handler."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if isinstance(record.args, tuple):
+            record.args = tuple(_without_cromo_query(a) for a in record.args)
+        return True
+
+
+def _without_cromo_query(value):
+    text = str(value)
+    if "/api/v1/cromo/" in text and "?" in text and isinstance(value, (str, httpx.URL)):
+        return text.split("?", 1)[0]
+    return value
+
+
+logging.getLogger("httpx").addFilter(_HideCromoQuery())
+
+
+class CromoApiError(Exception):
+    """ASC-7: un error de los endpoints del cromo (/api/v1/cromo/*). status, code y detail vienen de la API, que
+    nunca pone montos ni conceptos en sus mensajes."""
+
+    def __init__(self, status: int, code: str = "", detail: str = ""):
+        super().__init__(f"{status} {code}".strip())
+        self.status, self.code, self.detail = status, code or "", detail or ""
+
+
+def _cromo_error(resp: httpx.Response) -> CromoApiError:
+    try:
+        body = resp.json()
+    except ValueError:
+        body = {}
+    first = (body.get("errors") or [{}])[0] if isinstance(body, dict) else {}
+    code = first.get("code") or (body.get("error") if isinstance(body, dict) else "") or ""
+    return CromoApiError(resp.status_code, str(code), str(first.get("detail") or ""))
+
+
 class RailsHttpAdapter(RailsApiPort):
     """
     Adaptador HTTP hacia Rails. Cada instancia opera sobre una account específica.
@@ -127,6 +166,29 @@ class RailsHttpAdapter(RailsApiPort):
         resp = httpx.post(url, headers=build_service_headers(), timeout=TIMEOUT)
         resp.raise_for_status()
         return resp.json().get("data", {})
+
+    # --- cromo (ASC-7): lecturas por rango y escrituras auditadas e idempotentes ---
+
+    def cromo_get(self, path: str, params: dict) -> dict:
+        """GET /api/v1/cromo/<path>. Los argumentos van dentro de cromo[...] (la API los filtra de sus logs)."""
+        query = {f"cromo[{k}]": v for k, v in (params or {}).items() if v is not None}
+        resp = httpx.get(f"{BASE_URL}/api/v1/cromo/{path}", headers=self.headers(), params=query, timeout=TIMEOUT)
+        if resp.status_code >= 400:
+            raise _cromo_error(resp)
+        return resp.json()
+
+    def cromo_write(self, path: str, payload: dict, *, actor: str, client_id: str | None,
+                    idempotency_key: str | None = None) -> dict:
+        """POST /api/v1/cromo/<path> con {"cromo": payload}. La API audita la escritura con el actor (sub del token del
+        cerebro) y el client_id, y la hace idempotente con Idempotency-Key. Devuelve {"data": {...}}."""
+        headers = {**self.headers(), "X-Cromo-Actor": str(actor or ""), "X-Cromo-Client": str(client_id or "")}
+        if idempotency_key:
+            headers["Idempotency-Key"] = str(idempotency_key)
+        resp = httpx.post(f"{BASE_URL}/api/v1/cromo/{path}", headers=headers, json={"cromo": payload or {}},
+                          timeout=TIMEOUT)
+        if resp.status_code >= 400:
+            raise _cromo_error(resp)
+        return resp.json()
 
     # --- summary ---
 

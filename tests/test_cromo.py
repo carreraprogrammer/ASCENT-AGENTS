@@ -62,6 +62,13 @@ class FakeApi:
         self.created.append(payload)
         return {"ok": True, "id": "99"}
 
+    def cromo_write(self, path, payload, *, actor, client_id, idempotency_key=None):
+        # ASC-7: registrar_gasto va al endpoint auditado del cromo.
+        kind = {"expenses": "expense", "incomes": "income"}.get(path)
+        self.created.append({**payload, "transaction_type": kind, "path": path, "actor": actor})
+        return {"data": {"record_type": "Transaction", "record_id": "99", "changed": True, "replayed": False,
+                         "created": True, "audit_event_id": 1}}
+
 
 @pytest.fixture()
 def client():
@@ -93,7 +100,8 @@ def test_without_a_token_the_mcp_says_who_to_ask(client):
 
 def test_a_brain_token_for_ascent_lists_and_runs_the_tools(client):
     names = {t["name"] for t in call(client, token()).json()["result"]["tools"]}
-    assert names == {"resumen_mes", "gasto_por_categoria", "obligaciones_proximas", "ultimos_movimientos", "registrar_gasto"}
+    assert {"resumen_mes", "gasto_por_categoria", "obligaciones_proximas", "ultimos_movimientos",
+            "registrar_gasto"} <= names
     result = call(client, token(), "tools/call", {"name": "gasto_por_categoria", "arguments": {}}).json()["result"]
     assert not result.get("isError") and "Mercado" in str(result) and "900000" in str(result)
 

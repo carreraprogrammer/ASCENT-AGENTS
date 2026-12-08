@@ -4,8 +4,12 @@ Se monta en /mcp. Solo responde a tokens del cerebro emitidos para Ascent (cromo
 401 con WWW-Authenticate y publica /.well-known/oauth-protected-resource/mcp, que nombra al cerebro como servidor de
 autorización. Herramientas:
 
-  lectura (scope ascent:read)    resumen_mes, gasto_por_categoria, obligaciones_proximas, ultimos_movimientos
-  escritura (scope ascent:write) registrar_gasto
+  lectura (scope ascent:read)    resumen_mes, gasto_por_categoria, obligaciones_proximas, ultimos_movimientos y,
+                                 desde ASC-7 (cromo/herramientas.py), listar_transacciones, resumen_periodo, deudas,
+                                 obligaciones_recurrentes, presupuesto, fuentes_de_ingreso
+  escritura (scope ascent:write) registrar_gasto, registrar_ingreso, confirmar_transaccion, reclasificar_transaccion,
+                                 crear_o_editar_deuda, crear_o_editar_obligacion, fijar_presupuesto (auditadas en la
+                                 API e idempotentes; sin borrados)
 
 Los datos salen de la API de Rails con la cuenta del dueño (MVP de un solo usuario: DANIEL15K_ACCOUNT_ID).
 Nada de lo que devuelven se escribe en logs.
@@ -13,7 +17,7 @@ Nada de lo que devuelven se escribe en logs.
 Modo demo (ASC-4): si el token del cerebro trae demo: true, todas las herramientas leen la cuenta demo
 (RailsHttpAdapter(account_id=<id demo>), con el id que da GET /api/v1/agent/accounts/demo, guardado 5 minutos) y
 nunca la del dueño: si el id no se puede resolver, la herramienta falla en vez de caer a la cuenta del dueño.
-registrar_gasto responde "modo demo: solo lectura".
+Toda escritura responde "modo demo: solo lectura".
 """
 import os
 import threading
@@ -26,6 +30,7 @@ from mcp.server.auth.settings import AuthSettings
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
+from cromo import herramientas
 from cromo.tokens import ASCENT_RESOURCE, BRAIN_ISSUER, BrainTokenVerifier
 
 READ, WRITE = "ascent:read", "ascent:write"
@@ -189,21 +194,11 @@ def make_server(api_factory, verifier: BrainTokenVerifier | None = None, issuer:
                  "monto": a.get("amount"), "tipo": a.get("transaction_type")}
                 for t in rows[:max(1, min(int(cantidad), 50))] for a in [t.get("attributes", t)]]
 
-    def registrar_gasto(monto: int, concepto: str, fecha: str | None = None, categoria_code: str | None = None) -> dict:
-        """Registra un gasto confirmado (scope ascent:write). monto en pesos, concepto, fecha YYYY-MM-DD (hoy por
-        defecto) y, si se conoce, el código de la categoría."""
-        if in_demo():
-            raise ToolError(DEMO_READ_ONLY)
-        need(WRITE)
-        if int(monto) <= 0:
-            raise ToolError("el monto debe ser positivo")
-        payload = {"date": fecha or today().isoformat(), "concept": concepto.strip()[:200], "amount": int(monto),
-                   "transaction_type": "expense", "status": "confirmed", "source": "manual"}
-        if categoria_code:
-            payload["category_code"] = categoria_code
-        created = account_api().create_transaction(payload)
-        return {"registrado": bool(created.get("ok", True)), "id": created.get("id")}
-
-    for tool in (resumen_mes, gasto_por_categoria, obligaciones_proximas, ultimos_movimientos, registrar_gasto):
+    for tool in (resumen_mes, gasto_por_categoria, obligaciones_proximas, ultimos_movimientos):
         mcp.add_tool(tool)
+    # ASC-7: las herramientas para organizar las finanzas (y registrar_gasto, ahora auditado e idempotente).
+    # ASC-6 registra las de cuentas (cuentas_y_saldos, crear_cuenta, registrar_saldo_inicial, convertir_en_traslado)
+    # de la misma forma, en su propio módulo.
+    herramientas.register(mcp, account_api, in_demo=in_demo, need=need, today=today, read=READ, write=WRITE,
+                          demo_read_only=DEMO_READ_ONLY)
     return mcp
