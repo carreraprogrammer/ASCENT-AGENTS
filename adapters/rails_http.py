@@ -148,6 +148,20 @@ class RailsHttpAdapter(RailsApiPort):
         data = resp.json().get("data", {})
         return {"ok": True, "id": data.get("id")}
 
+    # --- ASC-6: cuentas en varias monedas ---
+
+    def get_financial_accounts(self) -> dict:
+        """GET /api/v1/financial_accounts → {"data": [...], "meta": {"total_cop", "note", ...}}."""
+        return self._get("/api/v1/financial_accounts")
+
+    def create_account_transfer(self, payload: dict) -> dict:
+        """POST /api/v1/account_transfers (idempotente por client_key: 200 + created=false si ya existía)."""
+        resp = httpx.post(f"{BASE_URL}/api/v1/account_transfers", headers=self.headers(), json=payload,
+                          timeout=TIMEOUT)
+        resp.raise_for_status()
+        data = resp.json().get("data", {})
+        return {"ok": True, "id": data.get("id"), "created": (data.get("attributes") or {}).get("created", True)}
+
     def get_transactions(self, month: int, year: int) -> list[dict]:
         data = self._get("/api/v1/transactions", {"month": month, "year": year, "page": 1, "per_page": 100})
         return data if isinstance(data, list) else data.get("data", [])

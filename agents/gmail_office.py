@@ -31,6 +31,8 @@ import httpx
 from agents.gmail_backfill import (
     BackfillDeps,
     _make_dry_run_recorder,
+    apply_currency_email,
+    currency_tools_for,
     _sid,
     guarded_create,
     month_key,
@@ -45,6 +47,7 @@ from agents.gmail_push import (
     _prepare_email,
     _should_ignore_email,
 )
+from services.usd_adapters import parse_email as parse_currency_email
 
 SUBJECT_MAX = 120
 DEFAULT_MAX_CHARS = 1500
@@ -61,6 +64,7 @@ APPLY_KEYS = (
     "created", "pending", "guard_email", "guard_tool", "duplicate_id", "duplicate_day",
     "unreadable", "force_pending", "goal_link_stripped", "errors",
     "hints_dominant", "hints_ambiguous", "hints_undetermined", "hints_error",
+    "currency_rule", "transfers", "duplicate_transfer", "needs_review",  # ASC-6
 ) + tuple(f"skipped_{r}" for r in SKIP_REASONS)
 
 
@@ -157,6 +161,10 @@ def extract_bodies(ids: list[str], deps: BackfillDeps, message_day: Callable[[st
         ignore, reason = _should_ignore_email(msg)
         if ignore:
             line["guard"] = reason
+        event = parse_currency_email(msg)
+        if event is not None and event.kind != "ignore":
+            # ASC-6: un adaptador de moneda lo reconoce; la oficina puede decidir {"decision": "adapter"}.
+            line["currency_rule"] = {"adapter": event.adapter, "kind": event.kind, "currency": event.currency}
         yield line
 
 
@@ -203,6 +211,8 @@ def validate_decision(item) -> str | None:
     if _valid_day(item.get("day")) is None:
         return "day"
     decision = item.get("decision")
+    if decision == "adapter":  # ASC-6: lo aplica el adaptador de moneda del correo
+        return None
     if decision == "skip":
         return None if item.get("reason") in SKIP_REASONS else "reason"
     if decision != "create":
@@ -217,8 +227,12 @@ def validate_decision(item) -> str | None:
     if not isinstance(txn.get("concept"), str) or not txn["concept"].strip():
         return "concept"
     amount = txn.get("amount")
-    if isinstance(amount, bool) or not isinstance(amount, int) or amount <= 0:
+    # COP: entero. USD (ASC-6): puede llevar decimales.
+    allowed = (int, float) if txn.get("currency") == "USD" else (int,)
+    if isinstance(amount, bool) or not isinstance(amount, allowed) or amount <= 0:
         return "amount"
+    if txn.get("currency", "COP") not in _CREATE_SCHEMA["currency"]["enum"]:
+        return "currency"
     for key in ("transaction_type", "status", "payment_source"):
         enum = _CREATE_SCHEMA[key].get("enum")
         if key in txn and txn[key] not in enum:
@@ -289,6 +303,7 @@ def apply_decisions(account_id: int, decisions: list, deps: BackfillDeps, *, dry
     base_tools = deps.build_tool_map()
     inner_create = _make_dry_run_recorder([0]) if dry_run else base_tools["create_transaction"]
     run_rows: dict[date, list[dict]] = defaultdict(list)
+    currency_tools = None
 
     for d, _i, item in valid:
         if item["decision"] == "skip":
@@ -305,6 +320,20 @@ def apply_decisions(account_id: int, decisions: list, deps: BackfillDeps, *, dry
         email, _reason = _prepare_email(msg)
         if email is None:
             stats["guard_email"] += 1
+            continue
+
+        if item["decision"] == "adapter":  # ASC-6
+            event = parse_currency_email(email)
+            if event is None or event.kind == "ignore":
+                stats["invalid"] += 1
+                continue
+            currency_tools = currency_tools or currency_tools_for(account_id, deps, dry_run)
+
+            def create_transaction(inp: dict, _d=d) -> dict:
+                return guarded_create(inp, inner_create=inner_create, known_ids=known_ids, stats=stats, day=_d,
+                                      day_rows=run_rows[_d], created_ids=created_ids, dry_run=dry_run)
+            apply_currency_email(event, email, day=d, create_transaction=create_transaction,
+                                 currency_tools=currency_tools, stats=stats)
             continue
 
         inp = {k: v for k, v in item["transaction"].items()}

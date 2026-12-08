@@ -22,6 +22,7 @@ import httpx
 
 from adapters.rails_http import BASE_URL as API_BASE_URL, build_auth_headers
 from services.llm_factory import build_llm_provider, resolve_llm_model
+from services.usd_adapters import parse_email as parse_currency_email
 from services.transaction_rules import (
     TRANSACTION_CREATION_RULES,
     normalize_categories,
@@ -144,7 +145,13 @@ def _fetch_message(access_token: str, message_id: str) -> dict | None:
         if not raw:
             return None
 
-        return {"id": message_id, "from": from_raw, "subject": subject, "body": raw}
+        msg = {"id": message_id, "from": from_raw, "subject": subject, "body": raw}
+        if data.get("internalDate"):
+            # ASC-6: día de llegada (hora de Colombia), para fechar los movimientos de los adaptadores de moneda.
+            # No se llama "day": esa clave es solo del backfill y cambia el mensaje del LLM.
+            ms = int(data["internalDate"])
+            msg["received_on"] = datetime.fromtimestamp(ms / 1000, COLOMBIA_TZ).date().isoformat()
+        return msg
     except Exception as e:
         logger.warning("[GmailPush] fetch message %s error: %s", message_id, e)
         return None
@@ -158,6 +165,9 @@ def _email_text(email: dict) -> str:
 
 
 def _should_ignore_email(email: dict) -> tuple[bool, str | None]:
+    event = parse_currency_email(email)
+    if event is not None and event.kind == "ignore":  # ASC-6: correo del proveedor sin movimiento
+        return True, "currency_provider_non_transactional"
     reason = transaction_guard_reason(_email_text(email))
     return bool(reason), reason
 
@@ -248,7 +258,10 @@ def _prepare_transaction(inp: dict) -> tuple[dict, str | None, str | None]:
             payload.get("concept"),
         )
         return payload, source_event_id, guard_reason
-    if should_force_pending(raw_text) and payload.get("status") != "pending":
+    # ASC-6: un movimiento decidido por un adaptador de moneda ya trae su estado por regla (p. ej. el pago
+    # de GEM entra confirmed); el force pending es para lo que decide el LLM.
+    by_rule = bool((payload.get("metadata") or {}).get("currency_rule"))
+    if should_force_pending(raw_text) and payload.get("status") != "pending" and not by_rule:
         logger.info(
             "[GmailPush] forcing pending inbound transfer source_event_id=%s concept=%s",
             source_event_id,
@@ -405,6 +418,61 @@ def _build_tool_map(account_id: int, *, notify: bool = True) -> dict:
     }
 
 
+def _build_currency_tools(account_id: int, *, notify: bool = True) -> dict:
+    """ASC-6: lo que necesitan los adaptadores de moneda además de create_transaction. Va aparte de
+    _build_tool_map para no cambiar las herramientas que ve el LLM."""
+    headers = build_auth_headers(str(account_id))
+
+    def get_income_sources() -> list[dict]:
+        try:
+            r = httpx.get(f"{API_BASE_URL}/api/v1/income_sources", headers=headers, timeout=15)
+            r.raise_for_status()
+            data = r.json()
+            return data if isinstance(data, list) else data.get("data", [])
+        except Exception as e:
+            logger.warning("[GmailPush] get_income_sources error: %s", type(e).__name__)
+            return []
+
+    def create_transfer(payload: dict) -> dict:
+        try:
+            r = httpx.post(f"{API_BASE_URL}/api/v1/account_transfers", headers=headers, json=payload, timeout=15)
+            if r.status_code in (200, 201):
+                data = r.json().get("data") or {}
+                created = r.status_code == 201 and (data.get("attributes") or {}).get("created", True) is not False
+                if created and notify:
+                    _post_ui_event(headers, "data_changed", {"resource": "account_transfers"})
+                return {"ok": True, "created": created, "already_existed": not created, "id": data.get("id")}
+            logger.warning("[GmailPush] create_transfer failed status=%s", r.status_code)
+            return {"ok": False, "status_code": r.status_code, "error": r.text[:300]}
+        except Exception as e:
+            logger.error("[GmailPush] create_transfer error: %s", type(e).__name__)
+            return {"ok": False, "error": str(e)}
+
+    def ask_review(card: dict) -> None:
+        if notify:
+            _post_ui_event(headers, "show_card", card)
+
+    return {"get_income_sources": get_income_sources, "create_transfer": create_transfer, "ask_review": ask_review}
+
+
+def _post_ui_event(headers: dict, event_type: str, payload: dict) -> None:
+    try:
+        httpx.post(f"{API_BASE_URL}/api/v1/agent_events", headers=headers,
+                   json={"event_type": event_type, "payload": payload}, timeout=15).raise_for_status()
+    except Exception as e:
+        logger.warning("[GmailPush] emit_ui_event %s error: %s", event_type, type(e).__name__)
+
+
+def process_currency_email(event, email: dict, *, create_transaction, currency_tools: dict, day: date) -> dict:
+    """Aplica el evento de un adaptador de moneda (ver agents/currency_emails.py)."""
+    from agents.currency_emails import handle_event
+
+    return handle_event(event, email, day=day, create_transaction=create_transaction,
+                        create_transfer=currency_tools["create_transfer"],
+                        get_income_sources=currency_tools["get_income_sources"],
+                        ask_review=currency_tools.get("ask_review"))
+
+
 TOOLS = [
     {
         "name": "get_categories",
@@ -441,7 +509,10 @@ TOOLS = [
             "properties": {
                 "date":             {"type": "string", "description": "YYYY-MM-DD"},
                 "concept":          {"type": "string"},
-                "amount":           {"type": "integer", "description": "En pesos colombianos, sin decimales"},
+                "amount":           {"type": "number",
+                                     "description": "En pesos colombianos, sin decimales. Si currency=USD, en dólares (puede llevar decimales)"},
+                "currency":         {"type": "string", "enum": ["COP", "USD"],
+                                     "description": "Moneda del monto. Por defecto COP. USD solo si el correo da el monto en dólares"},
                 "transaction_type": {"type": "string", "enum": ["expense", "income"]},
                 "status":           {"type": "string", "enum": ["confirmed", "pending"]},
                 "payment_source":   {"type": "string", "enum": ["credit_card", "debit", "cash"]},
@@ -488,6 +559,9 @@ Reglas críticas:
 - No tienes herramienta de mensajería directa. create_transaction avisará a la app cuando cree una transacción
   y pedirá clasificación con botones si queda pendiente o sin subcategoría.
 - Si un correo no tiene suficiente información para determinar monto o tipo, ignóralo.
+- MONEDA: si el monto está en dólares (USD, US$, "dólares"), mandá currency="USD" y amount en dólares; la API
+  calcula el equivalente en COP con la TRM del día. Una conversión o monetización de divisas (dólares que pasan
+  a pesos) NO es un ingreso ni un gasto: es un traslado entre cuentas propias; no la registres con create_transaction.
 - Si un correo trae "Force pending: sí", es un movimiento marcado como dudoso (transferencia entrante,
   o transferencia saliente a una llave/Bre-B sin destinatario claro): SIEMPRE registralo con
   create_transaction status="pending". NUNCA lo ignores — el usuario lo revisará y clasificará después.
@@ -580,6 +654,7 @@ def run_gmail_push(account_id: int, history_id: str) -> None:
         return
 
     emails = []
+    currency_emails = []
     for mid in message_ids:
         msg = _fetch_message(access_token, mid)
         if msg:
@@ -587,7 +662,22 @@ def run_gmail_push(account_id: int, history_id: str) -> None:
             if email is None:
                 logger.info("[GmailPush] ignoring email id=%s reason=%s", mid, reason)
                 continue
+            event = parse_currency_email(email)
+            if event is not None:  # ASC-6: lo resuelve el adaptador de moneda, sin LLM
+                currency_emails.append((email, event))
+                continue
             emails.append(email)
+
+    if currency_emails:
+        tool_map = _build_tool_map(account_id)
+        currency_tools = _build_currency_tools(account_id)
+        today = datetime.now(COLOMBIA_TZ).date()
+        for email, event in currency_emails:
+            day = date.fromisoformat(email["received_on"]) if email.get("received_on") else today
+            res = process_currency_email(event, email, create_transaction=tool_map["create_transaction"],
+                                         currency_tools=currency_tools, day=day)
+            logger.info("[GmailPush] currency email id=%s adapter=%s kind=%s created=%s",
+                        email["id"], event.adapter, event.kind, res.get("created"))
 
     if not emails:
         logger.info("[GmailPush] account=%s mensajes sin contenido útil", account_id)
