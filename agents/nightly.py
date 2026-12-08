@@ -42,7 +42,9 @@ _GMAIL_FINANCIAL_QUERY = (
     "OR factura OR cobro OR abono OR cargo OR saldo OR movimiento OR retiro "
     "OR consignación OR depósito OR recibo OR extracto OR cuota "
     "OR payment OR charge OR purchase OR debit OR credit OR transfer "
-    "OR invoice OR receipt OR transaction OR statement OR refund"
+    "OR invoice OR receipt OR transaction OR statement OR refund OR received "
+    # ASC-6: ARQ (cuenta en USD) avisa "You received N USD from …", sin ninguna palabra de arriba.
+    "OR from:arqfinance.com"
 )
 
 
