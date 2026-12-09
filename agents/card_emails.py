@@ -1,7 +1,7 @@
 """ASC-8: correos de la tarjeta de crédito, resueltos con reglas de código (sin LLM).
 
   compra           "Compra aprobada ... tarjeta de crédito terminada en 7248"  → POST /api/v1/transactions con
-                   payment_source "credit_card" y card_last4. La API la asigna al pasivo de esa tarjeta; el agente no
+                   payment_source "credit_card" y metadata.card_last4. La API la asigna al pasivo de esa tarjeta; el agente no
                    manda cuenta de dinero, así que "Principal" no se toca. Sin terminación queda pending.
   pago             "Descuento Pago Tarjeta de Credito"  → POST /api/v1/account_transfers (kind credit_card_payment).
                    El correo no dice a cuál tarjeta va: la API decide y responde applied o needs_review.
@@ -74,7 +74,7 @@ def handle_card_event(event: CardEvent, email: dict, *, day: date, create_transa
                    "status": "confirmed" if event.last4 else "pending", "source": "gmail",
                    "metadata": {"source_event_id": email["id"], "subject": email.get("subject")}}
         if event.last4:
-            payload["card_last4"] = event.last4
+            payload["metadata"]["card_last4"] = event.last4
         res = create_transaction(payload)
         if res.get("created") and not event.last4:
             review("Compra con tarjeta sin terminación",
