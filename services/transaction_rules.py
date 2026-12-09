@@ -134,14 +134,17 @@ Son cosas opuestas. La distinción es semántica y vale para cualquier banco:
 2) PAGO DE LA TARJETA DE CRÉDITO (pagar el estado de cuenta del plástico; textos que dicen
    explícitamente "tarjeta de crédito" o "TC": "Pago Tarjeta de Crédito", "Pago TC",
    "Abono TC", "pago mínimo de la tarjeta"):
-   Es una transferencia entre cuentas propias, no un gasto nuevo → NO crear transacción.
+   Es un traslado entre cuentas propias (baja la cuenta de dinero y el pasivo de la tarjeta),
+   no un gasto nuevo → NO crear transacción. El código lo registra como traslado.
 
-Regla de oro: si es un pago AL plástico (menciona "tarjeta de crédito"/"TC") → ignorar.
+Regla de oro: si es un pago AL plástico (menciona "tarjeta de crédito"/"TC") → traslado, nunca gasto.
 Si es un pago A un crédito o préstamo → registrar como gasto debit. "crédito" solo (sin
 "tarjeta") significa préstamo/deuda, NO tarjeta.
 
 3) COMPRAS con tarjeta de crédito: registrar con payment_source="credit_card".
-   El gasto se imputa al momento de la compra, como cualquier otro gasto confirmado.
+   El gasto se imputa al momento de la compra, como cualquier otro gasto confirmado. Sube el
+   pasivo de esa tarjeta (por su terminación de 4 dígitos, card_last4) y no resta de la cuenta
+   de dinero. "Compra Reversada" no es un gasto nuevo: baja el pasivo y anula la compra.
 """
 
 

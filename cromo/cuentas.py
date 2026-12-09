@@ -12,6 +12,10 @@ from mcp.server.mcpserver.exceptions import ToolError
 from cromo.herramientas import Ayudantes, _sin_nulos
 
 
+CONTRATO_FLUJO = ("pesos_disponibles", "dolares", "tarjeta_por_pagar", "neto_hoy", "proyeccion", "proximo_ingreso",
+                  "punto_mas_bajo", "faltante", "hasta_fin_de_mes")
+
+
 def _tasa(tasa: dict | None) -> dict | None:
     if not tasa:
         return None
@@ -39,6 +43,13 @@ def register(mcp, ayuda: Ayudantes) -> list:
         return {"cuentas": cuentas, "moneda_principal": meta.get("main_currency") or "COP",
                 "total_cop": meta.get("total_cop"), "activos_cop": meta.get("assets_cop"),
                 "pasivos_cop": meta.get("liabilities_cop"), "nota": meta.get("note")}
+
+    def ascent_flujo_de_caja() -> dict:
+        """ASC-8: cuánto tienes y cuánto vas a necesitar. Pesos disponibles (dólares aparte, con su TRM), tarjeta por
+        pagar con su próximo débito, neto de hoy, la proyección día a día hasta fin de mes, el próximo ingreso, el
+        punto más bajo y, si el saldo queda negativo antes del próximo ingreso, cuánto falta y qué día."""
+        data = ayuda.listado("get_cash_flow") or {}
+        return {clave: data.get(clave) for clave in CONTRATO_FLUJO}
 
     def crear_cuenta(nombre: str, moneda: str = "COP", tipo: str = "asset", institucion: str | None = None,
                      clave_idempotencia: str | None = None) -> dict:
@@ -91,7 +102,7 @@ def register(mcp, ayuda: Ayudantes) -> list:
         return ayuda.escribir("convertir_en_traslado", "account_transfers", cuerpo, clave_idempotencia,
                               derivar_clave=True)
 
-    tools = [cuentas_y_saldos, crear_cuenta, registrar_saldo_inicial, convertir_en_traslado]
+    tools = [cuentas_y_saldos, ascent_flujo_de_caja, crear_cuenta, registrar_saldo_inicial, convertir_en_traslado]
     for tool in tools:
         mcp.add_tool(tool)
     return tools

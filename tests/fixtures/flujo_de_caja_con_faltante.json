@@ -1,0 +1,43 @@
+{
+ "pesos_disponibles": 3200000,
+ "dolares": {"monto_usd": 850.0, "equivalente_cop": 3315000, "trm": 3900.0, "fecha_trm": "2026-12-09"},
+ "tarjeta_por_pagar": {
+  "total": 1450000,
+  "por_tarjeta": [{"terminacion": "7248", "saldo": 1000000}, {"terminacion": "1322", "saldo": 450000}],
+  "proximo_debito": "2026-12-26"
+ },
+ "neto_hoy": 1750000,
+ "proyeccion": [
+  {"fecha": "2026-12-09", "ingresos": 0, "obligaciones": 0, "debito_tarjeta": 0, "saldo_cop": 3200000},
+  {"fecha": "2026-12-10", "ingresos": 0, "obligaciones": 400000, "debito_tarjeta": 0, "saldo_cop": 2800000},
+  {"fecha": "2026-12-11", "ingresos": 0, "obligaciones": 0, "debito_tarjeta": 0, "saldo_cop": 2800000},
+  {"fecha": "2026-12-12", "ingresos": 0, "obligaciones": 0, "debito_tarjeta": 0, "saldo_cop": 2800000},
+  {"fecha": "2026-12-13", "ingresos": 0, "obligaciones": 0, "debito_tarjeta": 0, "saldo_cop": 2800000},
+  {"fecha": "2026-12-14", "ingresos": 0, "obligaciones": 0, "debito_tarjeta": 0, "saldo_cop": 2800000},
+  {"fecha": "2026-12-15", "ingresos": 0, "obligaciones": 1600000, "debito_tarjeta": 0, "saldo_cop": 1200000},
+  {"fecha": "2026-12-16", "ingresos": 0, "obligaciones": 0, "debito_tarjeta": 0, "saldo_cop": 1200000},
+  {"fecha": "2026-12-17", "ingresos": 0, "obligaciones": 0, "debito_tarjeta": 0, "saldo_cop": 1200000},
+  {"fecha": "2026-12-18", "ingresos": 0, "obligaciones": 0, "debito_tarjeta": 0, "saldo_cop": 1200000},
+  {"fecha": "2026-12-19", "ingresos": 0, "obligaciones": 0, "debito_tarjeta": 0, "saldo_cop": 1200000},
+  {"fecha": "2026-12-20", "ingresos": 0, "obligaciones": 0, "debito_tarjeta": 0, "saldo_cop": 1200000},
+  {"fecha": "2026-12-21", "ingresos": 0, "obligaciones": 0, "debito_tarjeta": 0, "saldo_cop": 1200000},
+  {"fecha": "2026-12-22", "ingresos": 0, "obligaciones": 0, "debito_tarjeta": 0, "saldo_cop": 1200000},
+  {"fecha": "2026-12-23", "ingresos": 0, "obligaciones": 0, "debito_tarjeta": 0, "saldo_cop": 1200000},
+  {"fecha": "2026-12-24", "ingresos": 0, "obligaciones": 0, "debito_tarjeta": 0, "saldo_cop": 1200000},
+  {"fecha": "2026-12-25", "ingresos": 0, "obligaciones": 0, "debito_tarjeta": 0, "saldo_cop": 1200000},
+  {"fecha": "2026-12-26", "ingresos": 0, "obligaciones": 0, "debito_tarjeta": 1450000, "saldo_cop": -250000},
+  {"fecha": "2026-12-27", "ingresos": 0, "obligaciones": 0, "debito_tarjeta": 0, "saldo_cop": -250000},
+  {"fecha": "2026-12-28", "ingresos": 0, "obligaciones": 300000, "debito_tarjeta": 0, "saldo_cop": -550000},
+  {"fecha": "2026-12-29", "ingresos": 0, "obligaciones": 100000, "debito_tarjeta": 0, "saldo_cop": -650000},
+  {"fecha": "2026-12-30", "ingresos": 4000000, "obligaciones": 0, "debito_tarjeta": 0, "saldo_cop": 3350000},
+  {"fecha": "2026-12-31", "ingresos": 0, "obligaciones": 0, "debito_tarjeta": 0, "saldo_cop": 3350000}
+ ],
+ "proximo_ingreso": {"fecha": "2026-12-30", "fuente": "Salario Ficticio"},
+ "punto_mas_bajo": {"fecha": "2026-12-29", "saldo": -650000},
+ "faltante": {"monto": 650000, "fecha": "2026-12-29"},
+ "hasta_fin_de_mes": {
+  "fecha_fin": "2026-12-31",
+  "punto_mas_bajo": {"fecha": "2026-12-29", "saldo": -650000},
+  "faltante": {"monto": 650000, "fecha": "2026-12-29"}
+ }
+}
