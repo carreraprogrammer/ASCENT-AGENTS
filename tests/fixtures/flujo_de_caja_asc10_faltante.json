@@ -1,0 +1,63 @@
+{
+ "pesos_disponibles": 2500000,
+ "dolares": {"monto_usd": 100.0, "equivalente_cop": 347600, "trm": 3476.0, "fecha_trm": "2026-12-09"},
+ "tarjeta_por_pagar": {
+  "total": 1200000,
+  "por_tarjeta": [
+   {"terminacion": "7248", "saldo": 1200000, "dia_corte": 24, "dia_limite_pago": 10, "dia_habitual_pago": 24, "proximo_pago_habitual": "2026-12-24", "limite_sin_intereses": "2027-01-10", "pago_esperado_corte": 1200000},
+   {"terminacion": "1322", "saldo": 0, "dia_corte": 25, "dia_limite_pago": 8, "dia_habitual_pago": 25, "proximo_pago_habitual": "2026-12-25", "limite_sin_intereses": "2027-01-08", "pago_esperado_corte": 0}
+  ]
+ },
+ "neto_total": 1647600,
+ "neto_solo_pesos": 1300000,
+ "neto_hoy": 1647600,
+ "titular": {
+  "tipo": "faltante",
+  "texto": "Te faltan $1.738.000 el 24 de diciembre y ni convirtiendo tus 100 USD alcanza.",
+  "texto_en": "You are short $1,738,000 on December 24, even if you convert your 100 USD.",
+  "faltante_cop": 1738000,
+  "fecha": "2026-12-24",
+  "usd_a_convertir": null,
+  "usd_disponibles": 100
+ },
+ "proyeccion": [
+  {"fecha": "2026-12-09", "ingresos": 0, "ingresos_usd": 0, "ingresos_usd_cop": 0, "ingresos_extraordinarios": 0, "obligaciones": 0, "obligaciones_tarjeta": 0, "tarjeta_por_pagar": 1200000, "saldo_cop": 2500000},
+  {"fecha": "2026-12-10", "ingresos": 0, "ingresos_usd": 200, "ingresos_usd_cop": 695200, "ingresos_extraordinarios": 0, "obligaciones": 1288000, "obligaciones_tarjeta": 0, "tarjeta_por_pagar": 1200000, "saldo_cop": 1212000},
+  {"fecha": "2026-12-11", "ingresos": 0, "ingresos_usd": 0, "ingresos_usd_cop": 0, "ingresos_extraordinarios": 0, "obligaciones": 0, "obligaciones_tarjeta": 0, "tarjeta_por_pagar": 1200000, "saldo_cop": 1212000},
+  {"fecha": "2026-12-12", "ingresos": 0, "ingresos_usd": 0, "ingresos_usd_cop": 0, "ingresos_extraordinarios": 0, "obligaciones": 0, "obligaciones_tarjeta": 0, "tarjeta_por_pagar": 1200000, "saldo_cop": 1212000},
+  {"fecha": "2026-12-13", "ingresos": 0, "ingresos_usd": 0, "ingresos_usd_cop": 0, "ingresos_extraordinarios": 0, "obligaciones": 0, "obligaciones_tarjeta": 0, "tarjeta_por_pagar": 1200000, "saldo_cop": 1212000},
+  {"fecha": "2026-12-14", "ingresos": 0, "ingresos_usd": 0, "ingresos_usd_cop": 0, "ingresos_extraordinarios": 0, "obligaciones": 0, "obligaciones_tarjeta": 150000, "tarjeta_por_pagar": 1350000, "saldo_cop": 1212000},
+  {"fecha": "2026-12-15", "ingresos": 0, "ingresos_usd": 0, "ingresos_usd_cop": 0, "ingresos_extraordinarios": 0, "obligaciones": 1600000, "obligaciones_tarjeta": 0, "tarjeta_por_pagar": 1350000, "saldo_cop": -388000},
+  {"fecha": "2026-12-16", "ingresos": 0, "ingresos_usd": 0, "ingresos_usd_cop": 0, "ingresos_extraordinarios": 0, "obligaciones": 0, "obligaciones_tarjeta": 0, "tarjeta_por_pagar": 1350000, "saldo_cop": -388000},
+  {"fecha": "2026-12-17", "ingresos": 0, "ingresos_usd": 200, "ingresos_usd_cop": 695200, "ingresos_extraordinarios": 0, "obligaciones": 0, "obligaciones_tarjeta": 0, "tarjeta_por_pagar": 1350000, "saldo_cop": -388000},
+  {"fecha": "2026-12-18", "ingresos": 0, "ingresos_usd": 0, "ingresos_usd_cop": 0, "ingresos_extraordinarios": 0, "obligaciones": 0, "obligaciones_tarjeta": 0, "tarjeta_por_pagar": 1350000, "saldo_cop": -388000},
+  {"fecha": "2026-12-19", "ingresos": 0, "ingresos_usd": 0, "ingresos_usd_cop": 0, "ingresos_extraordinarios": 0, "obligaciones": 0, "obligaciones_tarjeta": 0, "tarjeta_por_pagar": 1350000, "saldo_cop": -388000},
+  {"fecha": "2026-12-20", "ingresos": 0, "ingresos_usd": 0, "ingresos_usd_cop": 0, "ingresos_extraordinarios": 0, "obligaciones": 0, "obligaciones_tarjeta": 0, "tarjeta_por_pagar": 1350000, "saldo_cop": -388000},
+  {"fecha": "2026-12-21", "ingresos": 0, "ingresos_usd": 0, "ingresos_usd_cop": 0, "ingresos_extraordinarios": 0, "obligaciones": 0, "obligaciones_tarjeta": 0, "tarjeta_por_pagar": 1350000, "saldo_cop": -388000},
+  {"fecha": "2026-12-22", "ingresos": 0, "ingresos_usd": 0, "ingresos_usd_cop": 0, "ingresos_extraordinarios": 0, "obligaciones": 0, "obligaciones_tarjeta": 0, "tarjeta_por_pagar": 1350000, "saldo_cop": -388000},
+  {"fecha": "2026-12-23", "ingresos": 0, "ingresos_usd": 0, "ingresos_usd_cop": 0, "ingresos_extraordinarios": 0, "obligaciones": 0, "obligaciones_tarjeta": 0, "tarjeta_por_pagar": 1350000, "saldo_cop": -388000},
+  {"fecha": "2026-12-24", "ingresos": 0, "ingresos_usd": 200, "ingresos_usd_cop": 695200, "ingresos_extraordinarios": 0, "obligaciones": 0, "obligaciones_tarjeta": 0, "tarjeta_por_pagar": 0, "saldo_cop": -1738000},
+  {"fecha": "2026-12-25", "ingresos": 0, "ingresos_usd": 0, "ingresos_usd_cop": 0, "ingresos_extraordinarios": 0, "obligaciones": 0, "obligaciones_tarjeta": 0, "tarjeta_por_pagar": 0, "saldo_cop": -1738000},
+  {"fecha": "2026-12-26", "ingresos": 0, "ingresos_usd": 0, "ingresos_usd_cop": 0, "ingresos_extraordinarios": 0, "obligaciones": 0, "obligaciones_tarjeta": 0, "tarjeta_por_pagar": 0, "saldo_cop": -1738000},
+  {"fecha": "2026-12-27", "ingresos": 0, "ingresos_usd": 0, "ingresos_usd_cop": 0, "ingresos_extraordinarios": 0, "obligaciones": 0, "obligaciones_tarjeta": 0, "tarjeta_por_pagar": 0, "saldo_cop": -1738000},
+  {"fecha": "2026-12-28", "ingresos": 0, "ingresos_usd": 0, "ingresos_usd_cop": 0, "ingresos_extraordinarios": 0, "obligaciones": 0, "obligaciones_tarjeta": 0, "tarjeta_por_pagar": 0, "saldo_cop": -1738000},
+  {"fecha": "2026-12-29", "ingresos": 0, "ingresos_usd": 0, "ingresos_usd_cop": 0, "ingresos_extraordinarios": 0, "obligaciones": 0, "obligaciones_tarjeta": 0, "tarjeta_por_pagar": 0, "saldo_cop": -1738000},
+  {"fecha": "2026-12-30", "ingresos": 4000000, "ingresos_usd": 0, "ingresos_usd_cop": 0, "ingresos_extraordinarios": 0, "obligaciones": 0, "obligaciones_tarjeta": 0, "tarjeta_por_pagar": 0, "saldo_cop": 2262000},
+  {"fecha": "2026-12-31", "ingresos": 0, "ingresos_usd": 200, "ingresos_usd_cop": 695200, "ingresos_extraordinarios": 0, "obligaciones": 0, "obligaciones_tarjeta": 0, "tarjeta_por_pagar": 0, "saldo_cop": 2262000}
+ ],
+ "proximo_ingreso": {"fecha": "2026-12-30", "fuente": "Salario Ficticio"},
+ "punto_mas_bajo": {"fecha": "2026-12-24", "saldo": -1738000},
+ "faltante": {"monto": 1738000, "fecha": "2026-12-24"},
+ "hasta_fin_de_mes": {
+  "fecha_fin": "2026-12-31",
+  "punto_mas_bajo": {"fecha": "2026-12-24", "saldo": -1738000},
+  "faltante": {"monto": 1738000, "fecha": "2026-12-24"},
+  "margen_libre": {
+   "dolares_cop": 347600,
+   "ingresos_esperados_usd": 800,
+   "ingresos_esperados_usd_cop": 2780800,
+   "ingresos_extraordinarios": 0,
+   "formula": "Pesos + dólares + ingresos esperados en USD + ingresos extraordinarios − obligaciones − tarjeta por pagar"
+  }
+ }
+}

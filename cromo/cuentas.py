@@ -16,6 +16,11 @@ CONTRATO_FLUJO = ("pesos_disponibles", "dolares", "tarjeta_por_pagar", "neto_hoy
                   "punto_mas_bajo", "faltante", "hasta_fin_de_mes")
 
 
+# ASC-10: cifras nuevas de la API (neto con dólares, titular, fechas por tarjeta, margen libre). Solo se agregan
+# cuando la API las trae; una respuesta con la forma de ASC-8 se devuelve como antes.
+CONTRATO_FLUJO_NUEVO = ("neto_total", "neto_solo_pesos", "titular")
+
+
 def _tasa(tasa: dict | None) -> dict | None:
     if not tasa:
         return None
@@ -44,12 +49,19 @@ def register(mcp, ayuda: Ayudantes) -> list:
                 "total_cop": meta.get("total_cop"), "activos_cop": meta.get("assets_cop"),
                 "pasivos_cop": meta.get("liabilities_cop"), "nota": meta.get("note")}
 
-    def ascent_flujo_de_caja() -> dict:
-        """ASC-8: cuánto tienes y cuánto vas a necesitar. Pesos disponibles (dólares aparte, con su TRM), tarjeta por
-        pagar con su próximo débito, neto de hoy, la proyección día a día hasta fin de mes, el próximo ingreso, el
-        punto más bajo y, si el saldo queda negativo antes del próximo ingreso, cuánto falta y qué día."""
+    def ascent_flujo_de_caja(idioma: str = "es") -> dict:
+        """Cuánto tienes y cuánto vas a necesitar: pesos, dólares con su TRM, tarjeta por pagar (por tarjeta: cuándo
+        sueles pagar y hasta cuándo puedes pagar sin intereses), neto total y neto solo en pesos, la proyección día a
+        día hasta fin de mes (con los ingresos en USD), el margen libre con su fórmula, el próximo ingreso y el
+        punto más bajo. titular_texto dice qué hacer (por ejemplo cuántos dólares convertir) en el idioma pedido:
+        "es" (por defecto) o "en". Las cuentas las hace la API; aquí solo se presentan."""
         data = ayuda.listado("get_cash_flow") or {}
-        return {clave: data.get(clave) for clave in CONTRATO_FLUJO}
+        salida = {clave: data.get(clave) for clave in CONTRATO_FLUJO}
+        if any(clave in data for clave in CONTRATO_FLUJO_NUEVO):
+            salida.update({clave: data.get(clave) for clave in CONTRATO_FLUJO_NUEVO})
+            titular = data.get("titular") or {}
+            salida["titular_texto"] = titular.get("texto_en" if str(idioma).lower().startswith("en") else "texto")
+        return salida
 
     def crear_cuenta(nombre: str, moneda: str = "COP", tipo: str = "asset", institucion: str | None = None,
                      clave_idempotencia: str | None = None) -> dict:
