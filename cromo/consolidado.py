@@ -59,8 +59,16 @@ def build(api, day: date | None = None) -> dict:
     pendientes = len(api.get_pending_transactions())
     proximas = [o for o in api.get_recurring_obligations() if _vence_en(o, day, 3)]
 
+    flujo = flujo_de_caja(api)
+    faltante = (flujo or {}).get("faltante")
+    # Con flujo de caja, su faltante reemplaza al margen libre viejo (no se contradicen).
+    margen_negativo = flujo is None and (runway.get("commitment_gap") or 0) < 0
+
     alertas = []
-    if (runway.get("commitment_gap") or 0) < 0:
+    if faltante:
+        alertas.append(f"Faltan {miles(faltante.get('monto'))} el {faltante.get('fecha')}, antes del próximo ingreso"
+                       f" ({(flujo.get('proximo_ingreso') or {}).get('fecha')}).")
+    if margen_negativo:
         alertas.append("El margen libre está en negativo: los compromisos del mes superan lo disponible.")
     if proximas:
         alertas.append(f"{len(proximas)} obligación(es) recurrente(s) vencen en los próximos 3 días.")
@@ -72,7 +80,7 @@ def build(api, day: date | None = None) -> dict:
     decisiones = []
     for exceso, nombre in desviaciones[:3]:
         decisiones.append(f"Revisar {nombre}: va {exceso} % por encima de su presupuesto.")
-    if (runway.get("commitment_gap") or 0) < 0:
+    if margen_negativo or faltante:
         decisiones.append("Aplazar gastos no esenciales hasta el próximo ingreso.")
     if pendientes:
         decisiones.append("Confirmar o descartar los movimientos pendientes.")
@@ -87,6 +95,12 @@ def build(api, day: date | None = None) -> dict:
              f"- Gastos confirmados: {miles(balance.get('expense_confirmed'))}",
              f"- Gastos pendientes: {miles(balance.get('expense_pending'))}"]
     lines += moneda_lineas(balance)
+    if flujo:
+        tarjeta = flujo.get("tarjeta_por_pagar") or {}
+        lines += ["", "## Flujo de caja", "",
+                  f"- Pesos disponibles: {miles(flujo.get('pesos_disponibles'))}",
+                  f"- Tarjeta por pagar: {miles(tarjeta.get('total'))}, próximo débito {tarjeta.get('proximo_debito')}",
+                  f"- Neto de hoy: {miles(flujo.get('neto_hoy'))}"]
     lines += ["", "## Desviaciones", ""]
     lines += [f"- {nombre}: +{exceso} % sobre su presupuesto" for exceso, nombre in desviaciones] or ["- Ninguna categoría pasa su presupuesto."]
     lines += ["", "## Alertas", ""] + ([f"- {a}" for a in alertas] or ["- Ninguna."])
@@ -94,6 +108,19 @@ def build(api, day: date | None = None) -> dict:
     meta = {"project": "ascent", "type": "run", "date": day.isoformat(), "source": "cromo:ascent"}
     return {"path": f"projects/ascent/episodic/runs/{day.isoformat()}-consolidado.md", "frontmatter": meta,
             "body": "\n".join(lines)}
+
+
+def flujo_de_caja(api) -> dict | None:
+    """ASC-8: el flujo de caja de la API (las mismas cifras de la tarjeta del panel), o None si no hay. Solo
+    agregados: la nota no lleva terminaciones, saldos por tarjeta ni dólares."""
+    get = getattr(api, "get_cash_flow", None)
+    if get is None:
+        return None
+    try:
+        return get() or None
+    except Exception as exc:   # noqa: BLE001 — el consolidado sale igual, con la nota de siempre
+        log.warning(json.dumps({"event": "consolidado", "cash_flow": type(exc).__name__}))
+        return None
 
 
 def moneda_lineas(balance: dict) -> list[str]:

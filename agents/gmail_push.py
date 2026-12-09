@@ -21,6 +21,7 @@ from datetime import date, datetime, timezone, timedelta
 import httpx
 
 from adapters.rails_http import BASE_URL as API_BASE_URL, build_auth_headers
+from agents.card_emails import parse_card_email
 from services.llm_factory import build_llm_provider, resolve_llm_model
 from services.usd_adapters import parse_email as parse_currency_email
 from services.transaction_rules import (
@@ -441,18 +442,36 @@ def _build_currency_tools(account_id: int, *, notify: bool = True) -> dict:
                 created = r.status_code == 201 and (data.get("attributes") or {}).get("created", True) is not False
                 if created and notify:
                     _post_ui_event(headers, "data_changed", {"resource": "account_transfers"})
-                return {"ok": True, "created": created, "already_existed": not created, "id": data.get("id")}
+                return {"ok": True, "created": created, "already_existed": not created, "id": data.get("id"),
+                        "status": (data.get("attributes") or {}).get("status")}
             logger.warning("[GmailPush] create_transfer failed status=%s", r.status_code)
             return {"ok": False, "status_code": r.status_code, "error": r.text[:300]}
         except Exception as e:
             logger.error("[GmailPush] create_transfer error: %s", type(e).__name__)
             return {"ok": False, "error": str(e)}
 
+    def create_reversal(payload: dict) -> dict:
+        """ASC-8: POST /api/v1/transaction_reversals (404 purchase_not_found, 422 unknown_card → ok False)."""
+        try:
+            r = httpx.post(f"{API_BASE_URL}/api/v1/transaction_reversals", headers=headers, json=payload, timeout=15)
+            if r.status_code in (200, 201):
+                data = r.json().get("data") or {}
+                created = r.status_code == 201 and (data.get("attributes") or {}).get("created", True) is not False
+                if created and notify:
+                    _post_ui_event(headers, "data_changed", {"resource": "transactions"})
+                return {"ok": True, "created": created, "already_existed": not created, "id": data.get("id")}
+            logger.warning("[GmailPush] create_reversal failed status=%s", r.status_code)
+            return {"ok": False, "status_code": r.status_code, "error": r.text[:300]}
+        except Exception as e:
+            logger.error("[GmailPush] create_reversal error: %s", type(e).__name__)
+            return {"ok": False, "error": str(e)}
+
     def ask_review(card: dict) -> None:
         if notify:
             _post_ui_event(headers, "show_card", card)
 
-    return {"get_income_sources": get_income_sources, "create_transfer": create_transfer, "ask_review": ask_review}
+    return {"get_income_sources": get_income_sources, "create_transfer": create_transfer,
+            "create_reversal": create_reversal, "ask_review": ask_review}
 
 
 def _post_ui_event(headers: dict, event_type: str, payload: dict) -> None:
@@ -471,6 +490,16 @@ def process_currency_email(event, email: dict, *, create_transaction, currency_t
                         create_transfer=currency_tools["create_transfer"],
                         get_income_sources=currency_tools["get_income_sources"],
                         ask_review=currency_tools.get("ask_review"))
+
+
+def process_card_email(event, email: dict, *, create_transaction, currency_tools: dict, day: date) -> dict:
+    """ASC-8: aplica el evento de tarjeta de crédito (compra, pago o reversión) con reglas de código."""
+    from agents.card_emails import handle_card_event
+
+    return handle_card_event(event, email, day=day, create_transaction=create_transaction,
+                             create_transfer=currency_tools["create_transfer"],
+                             create_reversal=currency_tools["create_reversal"],
+                             ask_review=currency_tools.get("ask_review"))
 
 
 TOOLS = [
@@ -655,9 +684,14 @@ def run_gmail_push(account_id: int, history_id: str) -> None:
 
     emails = []
     currency_emails = []
+    card_emails = []
     for mid in message_ids:
         msg = _fetch_message(access_token, mid)
         if msg:
+            card_event = parse_card_email(msg)   # ASC-8: antes de las guardas (el pago de tarjeta es un traslado)
+            if card_event is not None:
+                card_emails.append((msg, card_event))
+                continue
             email, reason = _prepare_email(msg)
             if email is None:
                 logger.info("[GmailPush] ignoring email id=%s reason=%s", mid, reason)
@@ -667,6 +701,17 @@ def run_gmail_push(account_id: int, history_id: str) -> None:
                 currency_emails.append((email, event))
                 continue
             emails.append(email)
+
+    if card_emails:
+        tool_map = _build_tool_map(account_id)
+        currency_tools = _build_currency_tools(account_id)
+        today = datetime.now(COLOMBIA_TZ).date()
+        for email, event in card_emails:
+            day = date.fromisoformat(email["received_on"]) if email.get("received_on") else today
+            res = process_card_email(event, email, create_transaction=tool_map["create_transaction"],
+                                     currency_tools=currency_tools, day=day)
+            logger.info("[GmailPush] card email id=%s kind=%s created=%s needs_review=%s",
+                        email["id"], event.kind, res.get("created"), res.get("needs_review", False))
 
     if currency_emails:
         tool_map = _build_tool_map(account_id)

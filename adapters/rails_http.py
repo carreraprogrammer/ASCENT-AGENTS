@@ -224,6 +224,13 @@ class RailsHttpAdapter(RailsApiPort):
         data = resp.json().get("data", {})
         return {"ok": True, "id": data.get("id"), "created": (data.get("attributes") or {}).get("created", True)}
 
+    def get_cash_flow(self) -> dict:
+        """ASC-8: GET /api/v1/cash_flow → el flujo de caja (pesos, dólares, tarjeta por pagar, neto, proyección,
+        punto más bajo, faltante y hasta fin de mes). La API responde JSON:API {"data": {"attributes": {...}}}."""
+        body = self._get("/api/v1/cash_flow")
+        data = body.get("data", body) if isinstance(body, dict) else {}
+        return data.get("attributes", data) if isinstance(data, dict) else {}
+
     def get_transactions(self, month: int, year: int) -> list[dict]:
         data = self._get("/api/v1/transactions", {"month": month, "year": year, "page": 1, "per_page": 100})
         return data if isinstance(data, list) else data.get("data", [])
