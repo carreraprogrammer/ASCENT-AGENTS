@@ -1,8 +1,8 @@
 """ASC-8: la tarjeta de crédito como pasivo, desde la captura de Gmail (modo en tiempo real). Sin red, correos ficticios.
 
 Contrato con la API (lo fija el plan de ASC-8 y lo cumple ascent-api):
-  - Compra con tarjeta: POST /api/v1/transactions con payment_source "credit_card" y card_last4 (la terminación de
-    4 dígitos del correo). La API la asigna al pasivo de esa tarjeta; el agente NUNCA manda una cuenta de dinero, así
+  - Compra con tarjeta: POST /api/v1/transactions con payment_source "credit_card" y metadata.card_last4 (la
+    terminación de 4 dígitos del correo; la API solo acepta metadata, no un campo suelto en la raíz). La API la asigna al pasivo de esa tarjeta; el agente NUNCA manda una cuenta de dinero, así
     "Principal" no se toca. Sin terminación en el correo queda pending (por revisar).
   - Pago de tarjeta ("Descuento Pago Tarjeta de Credito"): POST /api/v1/account_transfers con
     kind "credit_card_payment" (un traslado, no un gasto). El correo no dice a cuál tarjeta va: el agente no manda
@@ -51,7 +51,13 @@ class CardWorld(FakeWorld):
             return FakeResponse(201, {"data": {"id": "r1", "attributes": {"created": True}}})
         answer = super().post(url, headers=headers, json=json, timeout=timeout, **kw)
         if url.endswith("/api/v1/account_transfers") and answer.status_code == 201:
-            answer._payload["data"]["attributes"]["status"] = self.transfer_status
+            # Respuesta real de la API: aplicado y por revisar (needs_review, con el pendiente creado) son 201;
+            # solo una repetición del mismo client_key responde 200.
+            attrs = answer._payload["data"]["attributes"]
+            attrs["status"] = self.transfer_status
+            attrs["kind"] = "credit_card_payment"
+            if self.transfer_status == "needs_review":
+                attrs["transaction_id"] = answer._payload["data"]["id"]
         return answer
 
     def reversal_posts(self) -> list[dict]:
@@ -90,7 +96,8 @@ def test_tcw_asc8_ca1_card_purchase_goes_to_that_cards_liability_and_not_to_prin
 
     assert provider.calls == []                                   # regla de código, sin LLM
     [row] = world.created_rows()
-    assert row["payment_source"] == "credit_card" and row["card_last4"] == terminacion
+    assert row["payment_source"] == "credit_card" and row["metadata"]["card_last4"] == terminacion
+    assert "card_last4" not in row                                # no en la raíz: la API la ignoraría
     assert row["amount"] == monto and row["transaction_type"] == "expense" and row["date"] == D1.isoformat()
     assert row["source"] == "gmail" and row["metadata"]["source_event_id"] == email["id"]
     # "Principal" no se toca: el agente no manda ninguna cuenta de dinero ni un traslado.
@@ -103,7 +110,7 @@ def test_tcw_asc8_ca1_card_purchase_without_last_digits_stays_pending_for_review
     _run(world, monkeypatch, COMPRA_SIN_TERMINACION)
     [row] = world.created_rows()
     assert row["payment_source"] == "credit_card" and row["status"] == "pending" and row["amount"] == 64000
-    assert not row.get("card_last4") and "financial_account_id" not in row and "account_id" not in row
+    assert not row.get("card_last4") and not row["metadata"].get("card_last4") and "financial_account_id" not in row and "account_id" not in row
 
 
 def test_tcw_asc8_ca1_card_purchase_replayed_creates_one_row(world, monkeypatch):
