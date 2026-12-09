@@ -328,6 +328,10 @@ Ascent es el primer cromo del cerebro de The Cyborg Way (https://thecyborgway.de
   - Nunca lleva movimientos, conceptos ni saldos.
   - `CONSOLIDADO_POR_CORREO` queda apagado: hoy no existe un envío por correo del consolidado.
 
+**Montaje de la app del cromo.** La app del cromo se monta completa con `app.mount("", cromo_app)` al final de
+`main.py`. Copiar solo sus rutas a la app principal deja `/mcp` sin el middleware de autenticación, y responde 401
+aun con un token válido del cerebro (causa del 401 de ASC-7, PR #13).
+
 Variables:
 - `BRAIN_ISSUER` (por defecto `https://thecyborgway.dev`);
 - `ASCENT_RESOURCE` (la URL de `/mcp` de este servicio);
