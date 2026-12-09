@@ -136,6 +136,15 @@ Son cosas opuestas. La distinción es semántica y vale para cualquier banco:
    "Abono TC", "pago mínimo de la tarjeta"):
    Es un traslado entre cuentas propias (baja la cuenta de dinero y el pasivo de la tarjeta),
    no un gasto nuevo → NO crear transacción. El código lo registra como traslado.
+   Hay dos patrones, y los dos llegan con el mismo texto ("Descuento Pago Tarjeta de Credito")
+   sin decir a cuál tarjeta van: el abono suelto (una compra o varias que se abonan desde la
+   app, a veces el mismo día o 1-3 días después) y el pago del corte (el pago mínimo del
+   estado de cuenta). La API decide tarjeta y patrón con el monto, las compras recientes, el
+   saldo de cada pasivo y la ventana del corte. El agente no decide ni la tarjeta ni el
+   patrón: no decidas nada de eso, solo manda monto, fecha y llave. Si no encaja con claridad,
+   la API lo deja por revisar, sin mover saldos.
+   Ninguno de los dos es un gasto del mes (las compras ya contaron al hacerse): nunca gasto.
+   Solo el residuo de intereses y cargos va a "Costos financieros", y lo registra la API.
 
 Regla de oro: si es un pago AL plástico (menciona "tarjeta de crédito"/"TC") → traslado, nunca gasto.
 Si es un pago A un crédito o préstamo → registrar como gasto debit. "crédito" solo (sin

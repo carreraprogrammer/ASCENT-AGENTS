@@ -65,7 +65,13 @@ def build(api, day: date | None = None) -> dict:
     margen_negativo = flujo is None and (runway.get("commitment_gap") or 0) < 0
 
     alertas = []
-    if faltante:
+    titular = (flujo or {}).get("titular") if es_flujo_nuevo(flujo) else None
+    if titular:
+        # ASC-10: el titular lo decide la API; solo "convertir" y "faltante" son alertas.
+        if titular.get("tipo") in ("convertir_usd", "faltante"):
+            alertas.append(titular.get("texto"))
+        faltante = titular.get("tipo") == "faltante"
+    elif faltante:
         alertas.append(f"Faltan {miles(faltante.get('monto'))} el {faltante.get('fecha')}, antes del próximo ingreso"
                        f" ({(flujo.get('proximo_ingreso') or {}).get('fecha')}).")
     if margen_negativo:
@@ -95,7 +101,9 @@ def build(api, day: date | None = None) -> dict:
              f"- Gastos confirmados: {miles(balance.get('expense_confirmed'))}",
              f"- Gastos pendientes: {miles(balance.get('expense_pending'))}"]
     lines += moneda_lineas(balance)
-    if flujo:
+    if es_flujo_nuevo(flujo):
+        lines += ["", "## Flujo de caja", ""] + flujo_lineas(flujo)
+    elif flujo:
         tarjeta = flujo.get("tarjeta_por_pagar") or {}
         lines += ["", "## Flujo de caja", "",
                   f"- Pesos disponibles: {miles(flujo.get('pesos_disponibles'))}",
@@ -121,6 +129,34 @@ def flujo_de_caja(api) -> dict | None:
     except Exception as exc:   # noqa: BLE001 — el consolidado sale igual, con la nota de siempre
         log.warning(json.dumps({"event": "consolidado", "cash_flow": type(exc).__name__}))
         return None
+
+
+def es_flujo_nuevo(flujo: dict | None) -> bool:
+    """ASC-10: la API trae neto con dólares y titular; si no, es la forma de ASC-8 y se formatea como antes."""
+    return bool(flujo) and "neto_total" in flujo
+
+
+def flujo_lineas(flujo: dict) -> list[str]:
+    """ASC-10: las mismas cifras de la API que la tarjeta del panel y ascent_flujo_de_caja. Sin "débito": por tarjeta
+    cuándo suele pagar Daniel y hasta cuándo puede pagar sin intereses. Solo la API hace las cuentas."""
+    tarjeta = flujo.get("tarjeta_por_pagar") or {}
+    margen = (flujo.get("hasta_fin_de_mes") or {}).get("margen_libre") or {}
+    lineas = [f"- Pesos disponibles: {miles(flujo.get('pesos_disponibles'))}",
+              f"- Tarjeta por pagar: {miles(tarjeta.get('total'))}",
+              f"- Neto total: {miles(flujo.get('neto_total'))}",
+              f"- Neto solo en pesos: {miles(flujo.get('neto_solo_pesos'))}"]
+    if (flujo.get("titular") or {}).get("texto"):
+        lineas.append(f"- Titular: {flujo['titular']['texto']}")
+    for t in tarjeta.get("por_tarjeta") or []:
+        lineas.append(f"- Tarjeta {t.get('terminacion')}: sueles pagar el {t.get('dia_habitual_pago')}, "
+                      f"sin intereses hasta {t.get('limite_sin_intereses')}")
+    if margen:
+        lineas += [f"- Ingresos esperados en USD: {margen.get('ingresos_esperados_usd')} USD "
+                   f"(~{miles(margen.get('ingresos_esperados_usd_cop'))})",
+                   f"- Margen libre: incluye {miles(margen.get('dolares_cop'))} en dólares y "
+                   f"{miles(margen.get('ingresos_esperados_usd_cop'))} esperados en USD",
+                   f"- Fórmula del margen libre: {margen.get('formula')}"]
+    return lineas
 
 
 def moneda_lineas(balance: dict) -> list[str]:
