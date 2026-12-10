@@ -107,6 +107,22 @@ def _clean_party(raw: str) -> str:
     return re.sub(r"\s+", " ", party).strip(" .")
 
 
+# Un anuncio ("va en camino", "llegará el 15") no es un hecho: solo la confirmación de llegada crea un ingreso.
+# Regla general (sin patrones de proveedor); aplica solo al ingreso, no a conversión/retiro.
+_FUTURE_OR_IN_TRANSIT = re.compile(
+    r"on\s+(?:the|its|their)\s+way|in\s+transit|(?:is|are)\s+(?:scheduled|arriving)|scheduled\s+for"
+    r"|will\s+be\s+(?:deposited|sent|transferred)|expected\s+to\s+arrive|estimated\s+arrival"
+    r"|(?:will|should)\s+(?:arrive|be\s+credited)|(?:once|until)\s+the\s+(?:transfer|payment)\s+clears"
+    r"|pending\s+(?:credit|clearing)"
+    r"|(?:en|va\s+en)\s+camino|en\s+tr[áa]nsito|llegar[áa]|llegar[íi]a|est[áa]\s+programad[oa]|ser[áa]\s+acreditad"
+    r"|pendiente\s+de\s+acreditaci[óo]n|fecha\s+estimada|se\s+acreditar[áa]",
+    re.IGNORECASE)
+
+
+def is_future_or_in_transit(text: str) -> bool:
+    return bool(_FUTURE_OR_IN_TRANSIT.search(text))
+
+
 # ── ARQ (cuenta en USD de Daniel; remitente @arqfinance.com) ──────────────────
 
 ARQ_DOMAIN = "arqfinance.com"
@@ -129,6 +145,8 @@ def _arq(email: dict) -> CurrencyEvent | None:
         return None
     text = _text(email)
     if (m := _ARQ_INCOME.search(text)) and (amount := parse_amount(m.group(1))):
+        if is_future_or_in_transit(text):
+            return None  # anuncio, no hecho: lo decide el LLM
         return CurrencyEvent("arq", "income", amount=amount, counterparty=_clean_party(m.group(2)))
     if _ARQ_CONVERSION.search(text) and (amount := usd_amount(text)):
         return CurrencyEvent("arq", "conversion", amount=amount, to_currency="COP", to_amount=cop_amount(text))
@@ -156,6 +174,8 @@ def _generic(email: dict) -> CurrencyEvent | None:
     if _GENERIC_CONVERSION.search(text):
         return CurrencyEvent("generic", "conversion", amount=amount, to_currency="COP", to_amount=cop_amount(text))
     if _GENERIC_INCOME.search(text):
+        if is_future_or_in_transit(text):
+            return None  # anuncio, no hecho: lo decide el LLM
         payer = _GENERIC_PAYER.search(text)
         return CurrencyEvent("generic", "income", amount=amount,
                              counterparty=_clean_party(payer.group(1)) if payer else None)
@@ -169,5 +189,8 @@ def parse_email(email: dict) -> CurrencyEvent | None:
     for adapter in ADAPTERS:
         event = adapter(email)
         if event is not None:
+            # Lugar compartido de la abstención: un ingreso anunciado (futuro/tránsito) no es un hecho.
+            if event.kind == "income" and is_future_or_in_transit(_text(email)):
+                return None
             return event
     return None
