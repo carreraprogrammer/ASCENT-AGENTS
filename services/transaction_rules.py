@@ -172,8 +172,20 @@ Si hay duda real sobre si es ingreso externo o movimiento interno, crea una tran
 """
 
 
+ANNOUNCEMENT_VS_FACT_RULES = """\
+═══ REGLA — HECHO VS. ANUNCIO ═══
+Solo se registra lo que ya ocurrió. Un correo o mensaje confirma un hecho que ya ocurrió ("recibiste",
+"llegó", "se acreditó", "se debitó") o anuncia algo que va a ocurrir o está en proceso ("va en camino",
+"llegará el 15", "en tránsito", "programado", "fecha estimada"). Un anuncio no es un movimiento: no crees
+una transacción confirmada con él. Si el texto no deja claro cuál de los dos es, no lo confirmes: déjalo
+por revisar (pending) o descártalo si no hay nada que registrar. La confirmación de llegada, cuando
+llegue, es la que se registra.
+"""
+
+
 TRANSACTION_CREATION_RULES = "\n\n".join([
     SUBCATEGORY_REFERENCE,
+    ANNOUNCEMENT_VS_FACT_RULES,
     AMBIGUITY_RULES,
     CREDIT_CARD_RULES,
     TRANSFER_RULES,
