@@ -110,10 +110,11 @@ def _clean_party(raw: str) -> str:
 # Un anuncio ("va en camino", "llegará el 15") no es un hecho: solo la confirmación de llegada crea un ingreso.
 # Regla general (sin patrones de proveedor); aplica solo al ingreso, no a conversión/retiro.
 _FUTURE_OR_IN_TRANSIT = re.compile(
-    r"on\s+the\s+way|in\s+transit|(?:is|are)\s+scheduled|expected\s+to\s+arrive|estimated\s+arrival"
+    r"on\s+(?:the|its|their)\s+way|in\s+transit|(?:is|are)\s+(?:scheduled|arriving)|scheduled\s+for"
+    r"|will\s+be\s+(?:deposited|sent|transferred)|expected\s+to\s+arrive|estimated\s+arrival"
     r"|(?:will|should)\s+(?:arrive|be\s+credited)|(?:once|until)\s+the\s+(?:transfer|payment)\s+clears"
     r"|pending\s+(?:credit|clearing)"
-    r"|en\s+camino|en\s+tr[áa]nsito|llegar[áa]|llegar[íi]a|est[áa]\s+programad[oa]|ser[áa]\s+acreditad"
+    r"|(?:en|va\s+en)\s+camino|en\s+tr[áa]nsito|llegar[áa]|llegar[íi]a|est[áa]\s+programad[oa]|ser[áa]\s+acreditad"
     r"|pendiente\s+de\s+acreditaci[óo]n|fecha\s+estimada|se\s+acreditar[áa]",
     re.IGNORECASE)
 
@@ -188,5 +189,8 @@ def parse_email(email: dict) -> CurrencyEvent | None:
     for adapter in ADAPTERS:
         event = adapter(email)
         if event is not None:
+            # Lugar compartido de la abstención: un ingreso anunciado (futuro/tránsito) no es un hecho.
+            if event.kind == "income" and is_future_or_in_transit(_text(email)):
+                return None
             return event
     return None
