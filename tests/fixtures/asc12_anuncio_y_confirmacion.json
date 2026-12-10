@@ -1,0 +1,35 @@
+{
+  "_nota": "Correos ficticios (proveedores, pagadores y montos inventados). Los dominios .test no existen.",
+  "anuncios": [
+    {"id": "anuncio-en-arq", "from": "ARQ <notifications@arqfinance.com>",
+     "subject": "You received 850 USD from CLIENTE FICTICIO INC",
+     "body": "Your payment is on the way and is expected to arrive on December 15."},
+    {"id": "anuncio-es-arq", "from": "ARQ <hola@arqfinance.com>",
+     "subject": "Recibiste 850 USD de CLIENTE FICTICIO SAS",
+     "body": "Tu pago va en camino y llegará aproximadamente el 15 de diciembre."},
+    {"id": "anuncio-en-ficticio", "from": "Pagos Ficticios <avisos@pagosficticios.test>",
+     "subject": "Payment received notice: 850 USD from CLIENTE FICTICIO INC",
+     "body": "Your payment of 850 USD from CLIENTE FICTICIO INC is scheduled. Estimated arrival: December 15. Funds will be credited once the transfer clears."},
+    {"id": "anuncio-es-ficticio", "from": "Giros Ficticios <avisos@girosficticios.test>",
+     "subject": "Giro del exterior de 850 USD de CLIENTE FICTICIO SAS",
+     "body": "Tu giro del exterior está en tránsito y llegará el 15 de diciembre. Abono pendiente de acreditación."}
+  ],
+  "confirmaciones": [
+    {"id": "llego-en-ficticio", "from": "Pagos Ficticios <avisos@pagosficticios.test>",
+     "subject": "Payment received: 850 USD from CLIENTE FICTICIO INC",
+     "body": "Payment received. 850 USD from CLIENTE FICTICIO INC have arrived in your account.",
+     "esperado": {"adapter": "generic", "kind": "income", "amount": 850.0}},
+    {"id": "llego-es-ficticio", "from": "Giros Ficticios <avisos@girosficticios.test>",
+     "subject": "Giro recibido: 850 USD de CLIENTE FICTICIO SAS",
+     "body": "Giro recibido por 850 USD de CLIENTE FICTICIO SAS. Ya está disponible en tu cuenta.",
+     "esperado": {"adapter": "generic", "kind": "income", "amount": 850.0}},
+    {"id": "llego-en-arq", "from": "ARQ <notifications@arqfinance.com>",
+     "subject": "You received 850 USD from CLIENTE FICTICIO INC",
+     "body": "You received 850 USD from CLIENTE FICTICIO INC. The funds are now in your account.",
+     "esperado": {"adapter": "arq", "kind": "income", "amount": 850.0}},
+    {"id": "llego-es-arq", "from": "ARQ <hola@arqfinance.com>",
+     "subject": "Recibiste 850 USD de CLIENTE FICTICIO SAS",
+     "body": "Recibiste 850 USD de CLIENTE FICTICIO SAS. Ya están en tu cuenta.",
+     "esperado": {"adapter": "arq", "kind": "income", "amount": 850.0}}
+  ]
+}
