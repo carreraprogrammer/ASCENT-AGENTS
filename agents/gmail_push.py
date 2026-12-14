@@ -40,6 +40,25 @@ GMAIL_HISTORY_URL = "https://gmail.googleapis.com/gmail/v1/users/me/history"
 GMAIL_MESSAGE_URL = "https://gmail.googleapis.com/gmail/v1/users/me/messages/{}"
 
 
+def _months_covered(date_from: str, date_to: str) -> list[tuple[int, int]]:
+    """(mes, año) de cada mes entre date_from y date_to (YYYY-MM-DD); sin fechas, el mes actual."""
+    try:
+        start = date.fromisoformat(date_from) if date_from else None
+        end = date.fromisoformat(date_to) if date_to else None
+    except ValueError:
+        start = end = None
+    start = start or end or date.today()
+    end = end or start
+    if end < start:
+        start, end = end, start
+    out: list[tuple[int, int]] = []
+    y, m = start.year, start.month
+    while (y, m) <= (end.year, end.month) and len(out) < 24:
+        out.append((m, y))
+        y, m = (y + 1, 1) if m == 12 else (y, m + 1)
+    return out
+
+
 def _get_header(payload: dict, name: str) -> str:
     for h in payload.get("headers", []):
         if h.get("name", "").lower() == name.lower():
@@ -398,27 +417,38 @@ def _build_tool_map(account_id: int, *, notify: bool = True) -> dict:
 
     def list_recent_transactions(inp: dict) -> dict:
         """ASC-13: movimientos en una ventana de fechas (solo lectura)."""
-        params = {"page": 1, "per_page": 100}
-        if inp.get("date_from"):
-            params["date_from"] = inp["date_from"]
-        if inp.get("date_to"):
-            params["date_to"] = inp["date_to"]
+        date_from = (inp.get("date_from") or "")[:10]
+        date_to = (inp.get("date_to") or "")[:10]
         try:
-            r = httpx.get(f"{API_BASE_URL}/api/v1/transactions", headers=headers, params=params, timeout=15)
-            r.raise_for_status()
+            # La API solo filtra por month/year: se consulta cada mes cubierto y se filtra por fecha aquí.
             transactions = []
-            for row in r.json().get("data", []):
-                a = row.get("attributes", row)
-                transactions.append({
-                    "id": row.get("id"),
-                    "date": a.get("date"),
-                    "concept": a.get("concept"),
-                    "amount": a.get("amount"),
-                    "currency": a.get("currency"),
-                    "transaction_type": a.get("transaction_type"),
-                    "status": a.get("status"),
-                    "financial_account_id": a.get("financial_account_id"),
-                })
+            for month, year in _months_covered(date_from, date_to):
+                for page in range(1, 11):
+                    r = httpx.get(
+                        f"{API_BASE_URL}/api/v1/transactions",
+                        headers=headers,
+                        params={"month": month, "year": year, "page": page, "per_page": 100},
+                        timeout=15,
+                    )
+                    r.raise_for_status()
+                    rows = r.json().get("data", [])
+                    for row in rows:
+                        a = row.get("attributes", row)
+                        d = str(a.get("date") or "")[:10]
+                        if (date_from and d < date_from) or (date_to and d > date_to):
+                            continue
+                        transactions.append({
+                            "id": row.get("id"),
+                            "date": a.get("date"),
+                            "concept": a.get("concept"),
+                            "amount": a.get("amount"),
+                            "currency": a.get("currency"),
+                            "transaction_type": a.get("transaction_type"),
+                            "status": a.get("status"),
+                            "financial_account_id": a.get("financial_account_id"),
+                        })
+                    if len(rows) < 100:
+                        break
             return {"ok": True, "transactions": transactions}
         except Exception as e:
             logger.warning("[GmailPush] list_recent_transactions error: %s", type(e).__name__)
