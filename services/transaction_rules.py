@@ -183,12 +183,34 @@ llegue, es la que se registra.
 """
 
 
+POSSIBLE_TRANSFER_RULES = """\
+═══ REGLA — POSIBLE TRASLADO PROPIO (possible_transfer) ═══
+Una entrada de dinero puede ser un traslado entre cuentas del propio usuario y no un ingreso real. Antes de
+registrar una entrada, llamá list_financial_accounts y list_recent_transactions (ventana de unos días antes
+de la fecha del correo) y razoná con estas señales:
+  - gateway_sender: el remitente es un intermediario de pagos o una plataforma de divisas, no el pagador final.
+  - no_matching_income_source: ninguna fuente de ingreso del usuario coincide con el remitente o el monto.
+  - account_other_currency: el usuario tiene una cuenta en otra moneda desde donde pudo salir el dinero.
+  - near_outflow: hay una salida reciente propia de monto equivalente (misma moneda o tras conversión).
+Si las señales indican un posible traslado: create_transaction con status="pending",
+metadata.review_reason="possible_transfer" y metadata.possible_transfer = {reason (texto legible, obligatorio),
+signals (lista de las señales anteriores), counterpart_transaction_id (id de la salida emparejada, o null si
+hay entrada sin salida), suggested_account ({"institution": texto libre} si ninguna cuenta del usuario
+corresponde a la institución, si no null)}. Sin sugerencia de cuenta, usá la cuenta por defecto.
+Un ingreso con fuente conocida y sin salida cercana es un ingreso normal: sin marca.
+No ejecutes el traslado ni lo registres como traslado: solo proponé el par para que el usuario decida.
+No crees cuentas: suggested_account es solo un texto para que lo vea el usuario.
+Una salida sin entrada no genera ingreso, traslado ni marca.
+"""
+
+
 TRANSACTION_CREATION_RULES = "\n\n".join([
     SUBCATEGORY_REFERENCE,
     ANNOUNCEMENT_VS_FACT_RULES,
     AMBIGUITY_RULES,
     CREDIT_CARD_RULES,
     TRANSFER_RULES,
+    POSSIBLE_TRANSFER_RULES,
 ])
 
 
