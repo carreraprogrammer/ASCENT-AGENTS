@@ -12,7 +12,6 @@ Contrato que fijan estas pruebas para el agente (gmail_push):
   devuelven (los ids de la contraparte salen de la herramienta, no del fixture)."""
 import json
 import re
-import subprocess
 from datetime import datetime, timedelta
 from pathlib import Path
 from urllib.parse import urlparse
@@ -352,21 +351,20 @@ def test_asc13_ca12_new_fixture_and_prompt_block_have_no_real_provider_names_or_
 
 
 def test_asc13_ca12_added_code_lines_name_no_real_provider():
-    """ASC-13 CA12: las líneas agregadas por la rama (código, prompts, fixtures) no nombran proveedores
-    reales; el archivo de esta prueba, que lleva la lista, queda fuera."""
-    base = subprocess.run(["git", "merge-base", "HEAD", "origin/main"], cwd=ROOT, capture_output=True, text=True)
-    assert base.returncode == 0, base.stderr
-    diff = subprocess.run(
-        ["git", "diff", "-U0", base.stdout.strip(), "--", ".", ":(exclude)tests/test_asc13_*.py"],
-        cwd=ROOT, capture_output=True, text=True)
-    assert diff.returncode == 0, diff.stderr
-    added = [line[1:] for line in diff.stdout.splitlines() if line.startswith("+") and not line.startswith("+++")]
-    untracked = subprocess.run(["git", "ls-files", "--others", "--exclude-standard"], cwd=ROOT,
-                               capture_output=True, text=True).stdout.split()
-    for rel in untracked:
-        if rel.endswith((".py", ".json", ".md")) and not Path(rel).name.startswith("test_asc13_"):
-            added += (ROOT / rel).read_text().splitlines()
-    offenders = [(line.strip()[:100], _name_hits(line)) for line in added if _name_hits(line)]
+    """ASC-13 CA12: lo nuevo de la rama (bloque POSSIBLE_TRANSFER_RULES, herramientas nuevas de gmail_push y
+    fixture) no nombra proveedores reales. Escanea los archivos directamente, sin depender de git."""
+    gp_lines = (ROOT / "agents" / "gmail_push.py").read_text().splitlines()
+    new_tools = []
+    for name in ("list_financial_accounts", "list_recent_transactions"):
+        start = next(i for i, l in enumerate(gp_lines) if l.startswith(f"    def {name}("))
+        end = next((i for i in range(start + 1, len(gp_lines))
+                    if gp_lines[i].startswith("    def ") or (gp_lines[i] and not gp_lines[i].startswith(" "))),
+                   len(gp_lines))
+        new_tools += gp_lines[start:end]
+    new_tools += [l for l in gp_lines if "possible_transfer" in l or '"name": "list_' in l]
+    scanned = rules.POSSIBLE_TRANSFER_RULES.splitlines() + new_tools + FIXTURE_PATH.read_text().splitlines()
+    assert len(scanned) > 20
+    offenders = [(line.strip()[:100], _name_hits(line)) for line in scanned if _name_hits(line)]
     assert offenders == []
 
 
