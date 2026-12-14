@@ -64,7 +64,8 @@ def test_realtime_sends_same_prompt_tools_and_message(world, monkeypatch):
     assert call["tools"] is gp.TOOLS
     assert call["max_iterations"] == 10
     assert call["model"] == "modelo-x"
-    assert set(call["tool_map"]) == {"get_categories", "get_classification_hints", "create_transaction"}
+    assert set(call["tool_map"]) == {"get_categories", "get_classification_hints", "create_transaction",
+                                     "list_financial_accounts", "list_recent_transactions"}
     # La guarda saca el pago de TC antes del LLM; el entrante va con force pending.
     expected = _expected_initial_message(
         [PURCHASE, {**INBOUND, "force_pending": True}, NEWSLETTER],

@@ -1,0 +1,57 @@
+{
+  "_nota": "ASC-13: correos, intermediarios, cuentas y montos inventados. Ningun dato real.",
+  "cuentas_usuario": [
+    {"id": 11, "name": "Cuenta nomina ficticia", "institution": "Banco Ejemplo", "currency": "COP", "is_default": true},
+    {"id": 12, "name": "Cuenta dolares ficticia", "institution": "Plataforma Divisas Ejemplo", "currency": "USD", "is_default": false},
+    {"id": 13, "name": "Cuenta ahorro ficticia", "institution": "Caja Ahorro Ejemplo", "currency": "COP", "is_default": false}
+  ],
+  "fuentes_de_ingreso": [
+    {"id": "41", "type": "income_sources",
+     "attributes": {"name": "Cliente Ficticio SAS", "currency": "COP", "active": true, "expected_amount": 3500000}}
+  ],
+  "escenarios": {
+    "entre_monedas": {
+      "salida_reciente": {"dias_atras": 1, "concept": "Envio a Giros Ejemplo", "amount": 400, "currency": "USD",
+                          "transaction_type": "expense", "financial_account_id": 12},
+      "correo": {"id": "m13-entre-monedas", "from": "Giros Ejemplo <avisos@girosejemplo.test>",
+                 "subject": "Tu giro fue entregado",
+                 "body": "Recibiste un pago de GIROS EJEMPLO S.A.S. por $1.560.000 en tu cuenta Banco Ejemplo."},
+      "monto": 1560000,
+      "contraparte_contiene": "Giros Ejemplo",
+      "senales": ["gateway_sender", "no_matching_income_source", "account_other_currency"]
+    },
+    "misma_moneda": {
+      "salida_reciente": {"dias_atras": 0, "concept": "Retiro hacia Billetera Ejemplo", "amount": 2000000,
+                          "currency": "COP", "transaction_type": "expense", "financial_account_id": 13},
+      "correo": {"id": "m13-misma-moneda", "from": "Billetera Ejemplo <no-reply@billeteraejemplo.test>",
+                 "subject": "Dinero recibido",
+                 "body": "Recibiste un pago de BILLETERA EJEMPLO PAY por $2.000.000 en tu cuenta Banco Ejemplo."},
+      "monto": 2000000,
+      "contraparte_contiene": "Billetera Ejemplo",
+      "senales": ["gateway_sender", "near_outflow"]
+    },
+    "ingreso_real_tercero": {
+      "salidas_recientes": [],
+      "correo": {"id": "m13-tercero", "from": "Banco Ejemplo <alertas@bancoejemplo.test>",
+                 "subject": "Pago recibido",
+                 "body": "Recibiste un pago de CLIENTE FICTICIO SAS por $3.500.000 en tu cuenta Banco Ejemplo."},
+      "monto": 3500000
+    },
+    "salida_sin_entrada": {
+      "salida_reciente": {"dias_atras": 0, "concept": "Envio a Giros Ejemplo", "amount": 250, "currency": "USD",
+                          "transaction_type": "expense", "financial_account_id": 12},
+      "correo": {"id": "m13-salida-sola", "from": "Plataforma Divisas Ejemplo <avisos@divisasejemplo.test>",
+                 "subject": "Envio realizado",
+                 "body": "Enviaste USD 250 a GIROS EJEMPLO S.A.S. Tu envio esta siendo procesado."}
+    },
+    "entrada_sola": {
+      "salidas_recientes": [],
+      "correo": {"id": "m13-entrada-sola", "from": "Monedero Nuevo Ejemplo <aviso@monederoejemplo.test>",
+                 "subject": "Deposito recibido",
+                 "body": "Recibiste un pago de MONEDERO NUEVO EJEMPLO por $900.000 en tu cuenta Banco Ejemplo."},
+      "monto": 900000,
+      "institucion_sugerida": "Monedero Nuevo Ejemplo",
+      "senales": ["gateway_sender", "no_matching_income_source"]
+    }
+  }
+}

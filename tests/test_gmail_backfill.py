@@ -166,7 +166,8 @@ def test_backfill_uses_realtime_prompt_and_tools(world):
     assert call["system_prompt"] is gp.SYSTEM_PROMPT
     assert call["tools"] is gp.TOOLS
     assert call["max_iterations"] == 10
-    assert set(call["tool_map"]) == {"get_categories", "get_classification_hints", "create_transaction"}
+    assert set(call["tool_map"]) == {"get_categories", "get_classification_hints", "create_transaction",
+                                     "list_financial_accounts", "list_recent_transactions"}
 
 
 def test_goal_and_fund_links_are_stripped(world):

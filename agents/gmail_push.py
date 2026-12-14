@@ -40,6 +40,25 @@ GMAIL_HISTORY_URL = "https://gmail.googleapis.com/gmail/v1/users/me/history"
 GMAIL_MESSAGE_URL = "https://gmail.googleapis.com/gmail/v1/users/me/messages/{}"
 
 
+def _months_covered(date_from: str, date_to: str) -> list[tuple[int, int]]:
+    """(mes, año) de cada mes entre date_from y date_to (YYYY-MM-DD); sin fechas, el mes actual."""
+    try:
+        start = date.fromisoformat(date_from) if date_from else None
+        end = date.fromisoformat(date_to) if date_to else None
+    except ValueError:
+        start = end = None
+    start = start or end or date.today()
+    end = end or start
+    if end < start:
+        start, end = end, start
+    out: list[tuple[int, int]] = []
+    y, m = start.year, start.month
+    while (y, m) <= (end.year, end.month) and len(out) < 24:
+        out.append((m, y))
+        y, m = (y + 1, 1) if m == 12 else (y, m + 1)
+    return out
+
+
 def _get_header(payload: dict, name: str) -> str:
     for h in payload.get("headers", []):
         if h.get("name", "").lower() == name.lower():
@@ -269,6 +288,11 @@ def _prepare_transaction(inp: dict) -> tuple[dict, str | None, str | None]:
             payload.get("concept"),
         )
         payload["status"] = "pending"
+    # ASC-13: un ingreso marcado como posible traslado nunca entra confirmado, lo diga o no el modelo.
+    metadata = payload.get("metadata")
+    if isinstance(metadata, dict) and metadata.get("possible_transfer"):
+        payload["status"] = "pending"
+        payload["metadata"] = {**metadata, "review_reason": "possible_transfer"}
     return payload, source_event_id, None
 
 
@@ -371,6 +395,65 @@ def _build_tool_map(account_id: int, *, notify: bool = True) -> dict:
             logger.warning("[GmailPush] get_classification_hints error: %s", e)
             return {"ok": False, "error": str(e)}
 
+    def list_financial_accounts(_inp: dict) -> dict:
+        """ASC-13: cuentas del usuario (solo lectura)."""
+        try:
+            r = httpx.get(f"{API_BASE_URL}/api/v1/financial_accounts", headers=headers, timeout=15)
+            r.raise_for_status()
+            accounts = []
+            for row in r.json().get("data", []):
+                a = row.get("attributes", row)
+                accounts.append({
+                    "id": a.get("id", row.get("id")),
+                    "name": a.get("name"),
+                    "institution": a.get("institution"),
+                    "currency": a.get("currency"),
+                    "is_default": bool(a.get("is_default")),
+                })
+            return {"ok": True, "accounts": accounts}
+        except Exception as e:
+            logger.warning("[GmailPush] list_financial_accounts error: %s", type(e).__name__)
+            return {"ok": False, "error": str(e)}
+
+    def list_recent_transactions(inp: dict) -> dict:
+        """ASC-13: movimientos en una ventana de fechas (solo lectura)."""
+        date_from = (inp.get("date_from") or "")[:10]
+        date_to = (inp.get("date_to") or "")[:10]
+        try:
+            # La API solo filtra por month/year: se consulta cada mes cubierto y se filtra por fecha aquí.
+            transactions = []
+            for month, year in _months_covered(date_from, date_to):
+                for page in range(1, 11):
+                    r = httpx.get(
+                        f"{API_BASE_URL}/api/v1/transactions",
+                        headers=headers,
+                        params={"month": month, "year": year, "page": page, "per_page": 100},
+                        timeout=15,
+                    )
+                    r.raise_for_status()
+                    rows = r.json().get("data", [])
+                    for row in rows:
+                        a = row.get("attributes", row)
+                        d = str(a.get("date") or "")[:10]
+                        if (date_from and d < date_from) or (date_to and d > date_to):
+                            continue
+                        transactions.append({
+                            "id": row.get("id"),
+                            "date": a.get("date"),
+                            "concept": a.get("concept"),
+                            "amount": a.get("amount"),
+                            "currency": a.get("currency"),
+                            "transaction_type": a.get("transaction_type"),
+                            "status": a.get("status"),
+                            "financial_account_id": a.get("financial_account_id"),
+                        })
+                    if len(rows) < 100:
+                        break
+            return {"ok": True, "transactions": transactions}
+        except Exception as e:
+            logger.warning("[GmailPush] list_recent_transactions error: %s", type(e).__name__)
+            return {"ok": False, "error": str(e)}
+
     def create_transaction(inp: dict) -> dict:
         try:
             payload, source_event_id, guard_reason = _prepare_transaction(inp)
@@ -415,6 +498,8 @@ def _build_tool_map(account_id: int, *, notify: bool = True) -> dict:
     return {
         "get_categories": get_categories,
         "get_classification_hints": get_classification_hints,
+        "list_financial_accounts": list_financial_accounts,
+        "list_recent_transactions": list_recent_transactions,
         "create_transaction": create_transaction,
     }
 
@@ -525,6 +610,28 @@ TOOLS = [
         },
     },
     {
+        "name": "list_financial_accounts",
+        "description": (
+            "Solo lectura. Devuelve las cuentas del usuario (id, institution, currency, is_default). "
+            "Úsala para decidir si una entrada puede ser un traslado entre cuentas propias."
+        ),
+        "input_schema": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "list_recent_transactions",
+        "description": (
+            "Solo lectura. Devuelve los movimientos registrados entre date_from y date_to (YYYY-MM-DD). "
+            "Úsala para buscar una salida reciente que empareje con una entrada."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "date_from": {"type": "string", "description": "YYYY-MM-DD"},
+                "date_to":   {"type": "string", "description": "YYYY-MM-DD"},
+            },
+        },
+    },
+    {
         "name": "create_transaction",
         "description": (
             "Registra una transacción financiera detectada en el correo. "
@@ -547,9 +654,13 @@ TOOLS = [
                 "payment_source":   {"type": "string", "enum": ["credit_card", "debit", "cash"]},
                 "subcategory_code": {"type": "string"},
                 "source":           {"type": "string", "enum": ["gmail"]},
+                "financial_account_id": {"type": "integer",
+                                         "description": "Id de una cuenta del usuario (list_financial_accounts). Opcional"},
                 "metadata":         {
                     "type": "object",
-                    "description": "OBLIGATORIO: incluir source_event_id con el message id del correo."
+                    "description": "OBLIGATORIO: incluir source_event_id con el message id del correo. "
+                                   "Opcional: possible_transfer {reason, signals, counterpart_transaction_id, "
+                                   "suggested_account} y review_reason='possible_transfer' (ver reglas)."
                 },
             },
             "required": ["date", "concept", "amount", "transaction_type", "status", "metadata"],
