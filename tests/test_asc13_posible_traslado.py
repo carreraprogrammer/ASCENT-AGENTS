@@ -46,7 +46,7 @@ def _day(days_ago: int) -> str:
 
 
 class World13(FakeWorld):
-    """FakeWorld con cuentas, ventana de fechas en transacciones y registro de creación de cuentas."""
+    """FakeWorld con cuentas y registro de creación de cuentas. /transactions filtra solo por month/year, como la API."""
 
     def __init__(self):
         super().__init__()
@@ -68,13 +68,13 @@ class World13(FakeWorld):
             self.get_calls.append((url, params))
             return FakeResponse(200, {"data": [{"id": str(a["id"]), "type": "financial_accounts", "attributes": a}
                                                for a in self.accounts]})
-        if path.endswith("/api/v1/transactions") and "month" not in params:
-            self.get_calls.append((url, params))
-            rows = list(self.transactions)
-            lo, hi = params.get("date_from"), params.get("date_to")
-            rows = [t for t in rows if (not lo or t["attributes"]["date"] >= lo)
-                    and (not hi or t["attributes"]["date"] <= hi)]
-            return FakeResponse(200, {"data": rows, "meta": {"has_next_page": False}})
+        if path.endswith("/api/v1/transactions"):
+            # La API real solo filtra por month y year (por defecto, el mes actual); ignora date_from/date_to.
+            today = datetime.now(COLOMBIA_TZ).date()
+            params.setdefault("month", today.month)
+            params.setdefault("year", today.year)
+            params.setdefault("per_page", 100)
+            return super().get(url, headers=headers, params=params, timeout=timeout, **kw)
         return super().get(url, headers=headers, params=params, timeout=timeout, **kw)
 
     def post(self, url, headers=None, json=None, timeout=None, **kw):
@@ -137,6 +137,47 @@ class ReasoningModel:
 
     def simple_complete(self, *a, **kw):
         return ""
+
+
+class _ToolGrabber:
+    """LLM doble que solo guarda el tool_map para llamar las herramientas directo."""
+
+    usage_totals = {"prompt_tokens": 0, "completion_tokens": 0, "prompt_cache_hit_tokens": 0}
+
+    def __init__(self):
+        self.tool_map = None
+
+    def run_agent(self, *, tool_map, **_kw):
+        self.tool_map = tool_map
+        return "listo"
+
+    def simple_complete(self, *a, **kw):
+        return ""
+
+
+def _grab_tools(monkeypatch, rows: list[dict]):
+    """Mundo con movimientos en fechas fijas; devuelve (world, tool_map, ids por etiqueta)."""
+    world = World13()
+    monkeypatch.setattr(gp.httpx, "get", world.get)
+    monkeypatch.setattr(gp.httpx, "post", world.post)
+    ids = {}
+    for r in rows:
+        ids[r["label"]] = world.add_transaction(date_str=r["date"], amount=r.get("amount", 100),
+                                                ttype=r.get("ttype", "expense"), source="gmail",
+                                                concept=r["label"])["id"]
+    scenario = ESCENARIOS["ingreso_real_tercero"]
+    world.add_message(scenario["correo"])
+    world.history_ids = [scenario["correo"]["id"]]
+    grabber = _ToolGrabber()
+    monkeypatch.setattr(gp, "build_llm_provider", lambda: grabber)
+    monkeypatch.setattr(gp, "resolve_llm_model", lambda **_kw: "modelo-x")
+    gp.run_gmail_push(7, "123")
+    world.get_calls.clear()
+    return world, grabber.tool_map, ids
+
+
+def _tx_queries(world):
+    return [p for (u, p) in world.get_calls if urlparse(u).path.endswith("/api/v1/transactions")]
 
 
 def _run(monkeypatch, scenario_key: str, decision: str, outflows_key: str = "salida_reciente"):
@@ -327,3 +368,48 @@ def test_asc13_ca12_added_code_lines_name_no_real_provider():
             added += (ROOT / rel).read_text().splitlines()
     offenders = [(line.strip()[:100], _name_hits(line)) for line in added if _name_hits(line)]
     assert offenders == []
+
+
+# -- list_recent_transactions frente a la API real (solo month/year) ---------------------------------------
+
+def test_asc13_ca7_window_spanning_two_months_queries_both_months_and_filters_by_date_on_client(monkeypatch):
+    """ASC-13 CA7: salida el 28-feb y entrada el 01-mar, ventana 25-feb..02-mar -> consulta (2, 2026) y
+    (3, 2026) con month/year, y devuelve solo lo que cae en la ventana (filtro por fecha en el cliente)."""
+    world, tools, ids = _grab_tools(monkeypatch, [
+        {"label": "fuera antes", "date": "2026-02-10"},
+        {"label": "salida fin de mes", "date": "2026-02-28"},
+        {"label": "entrada inicio de mes", "date": "2026-03-01", "ttype": "income"},
+        {"label": "fuera despues", "date": "2026-03-20"},
+    ])
+    out = tools["list_recent_transactions"]({"date_from": "2026-02-25", "date_to": "2026-03-02"})
+    assert out["ok"] is True
+    assert sorted(t["id"] for t in out["transactions"]) == sorted(
+        [ids["salida fin de mes"], ids["entrada inicio de mes"]])
+    queries = _tx_queries(world)
+    assert {(int(q["month"]), int(q["year"])) for q in queries} == {(2, 2026), (3, 2026)}
+    assert all("month" in q and "year" in q for q in queries)
+
+
+def test_asc13_ca7_window_spanning_two_years_queries_december_and_january(monkeypatch):
+    """ASC-13 CA7: ventana 30-dic-2025..02-ene-2026 -> consulta (12, 2025) y (1, 2026)."""
+    world, tools, ids = _grab_tools(monkeypatch, [
+        {"label": "salida diciembre", "date": "2025-12-31"},
+        {"label": "entrada enero", "date": "2026-01-01", "ttype": "income"},
+        {"label": "fuera enero", "date": "2026-01-15"},
+    ])
+    out = tools["list_recent_transactions"]({"date_from": "2025-12-30", "date_to": "2026-01-02"})
+    assert sorted(t["id"] for t in out["transactions"]) == sorted([ids["salida diciembre"], ids["entrada enero"]])
+    assert {(int(q["month"]), int(q["year"])) for q in _tx_queries(world)} == {(12, 2025), (1, 2026)}
+
+
+def test_asc13_ca7_window_inside_one_month_queries_only_that_month(monkeypatch):
+    """ASC-13 CA7: ventana dentro de un solo mes -> una sola consulta (6, 2026), sin pedir meses de más, y sin
+    filas de otros días del mes."""
+    world, tools, ids = _grab_tools(monkeypatch, [
+        {"label": "dentro", "date": "2026-06-12"},
+        {"label": "fuera", "date": "2026-06-02"},
+        {"label": "mes anterior", "date": "2026-05-30"},
+    ])
+    out = tools["list_recent_transactions"]({"date_from": "2026-06-10", "date_to": "2026-06-14"})
+    assert [t["id"] for t in out["transactions"]] == [ids["dentro"]]
+    assert {(int(q["month"]), int(q["year"])) for q in _tx_queries(world)} == {(6, 2026)}
