@@ -19,6 +19,7 @@ cromo/cuentas.py con los mismos Ayudantes. Las filas llevan "moneda", "monto_ori
 import hashlib
 import json
 import math
+import re
 from datetime import date
 
 import httpx
@@ -29,6 +30,31 @@ from adapters.rails_http import CromoApiError
 
 COP = "COP"
 MAX_POR_PAGINA = 200
+TIPOS_PAGO_DEUDA = ("cuota", "abono_capital")
+_PERIODO = re.compile(r"\d{4}-(?:0[1-9]|1[0-2])")
+_FECHA = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+
+def _periodo(valor: str, campo: str = "periodo") -> str:
+    if not isinstance(valor, str) or not _PERIODO.fullmatch(valor):
+        raise ToolError(f"{campo} debe tener el formato YYYY-MM")
+    return valor
+
+
+def _fecha(valor: str, campo: str) -> str:
+    try:
+        if not isinstance(valor, str) or not _FECHA.fullmatch(valor):
+            raise ValueError
+        date.fromisoformat(valor)
+    except ValueError:
+        raise ToolError(f"{campo} debe ser una fecha válida YYYY-MM-DD") from None
+    return valor
+
+
+def _tipo_pago(valor: str) -> str:
+    if valor not in TIPOS_PAGO_DEUDA:
+        raise ToolError("el tipo de pago debe ser cuota o abono_capital")
+    return valor
 
 
 def _id_o_codigo(valor, campo: str) -> dict:
@@ -263,13 +289,21 @@ def register(mcp, ayuda: Ayudantes) -> list:
                                  subcategoria: str | int | None = None, deuda_id: int | None = None,
                                  obligacion_id: int | None = None, fuente_ingreso_id: int | None = None,
                                  desvincular_deuda: bool = False, desvincular_obligacion: bool = False,
+                                 tipo_pago: str | None = None, intereses: int | None = None,
                                  clave_idempotencia: str | None = None) -> dict:
         """Cambia la clasificación de un movimiento: tipo (expense|income), categoria (gaveta, código o id),
         subcategoria (código o id), la deuda u obligación ligada (deuda_id, obligacion_id) o la fuente de ingreso.
-        desvincular_deuda / desvincular_obligacion quitan el vínculo. Solo cambia lo que se pasa. Queda auditado."""
+        desvincular_deuda / desvincular_obligacion quitan el vínculo. Con deuda_id, tipo_pago (cuota por defecto o
+        abono_capital) e intereses (opcional) dicen cómo se aplica el pago a la deuda, igual que registrar_pago_deuda.
+        Solo cambia lo que se pasa. Queda auditado."""
+        if (tipo_pago is not None or intereses is not None) and deuda_id is None:
+            raise ToolError("tipo_pago e intereses necesitan deuda_id")
+        if tipo_pago is not None:
+            _tipo_pago(tipo_pago)
         cuerpo = _sin_nulos({"transaction_type": tipo, **_id_o_codigo(categoria, "category"),
                              **_id_o_codigo(subcategoria, "subcategory"), "debt_id": deuda_id,
-                             "recurring_obligation_id": obligacion_id, "income_source_id": fuente_ingreso_id})
+                             "recurring_obligation_id": obligacion_id, "income_source_id": fuente_ingreso_id,
+                             "payment_type": tipo_pago, "interest": intereses})
         if desvincular_deuda:
             cuerpo["debt_id"] = None
         if desvincular_obligacion:
@@ -323,15 +357,22 @@ def register(mcp, ayuda: Ayudantes) -> list:
                                   dia: int | None = None, categoria: str | int | None = None,
                                   subcategoria: str | int | None = None, deuda_id: int | None = None,
                                   activa: bool | None = None, fecha_fin: str | None = None, notas: str | None = None,
+                                  omitir_periodos: list[str] | None = None, pausar_hasta: str | None = None,
                                   clave_idempotencia: str | None = None) -> dict:
         """Crea o edita una obligación recurrente (monto mensual, día de pago, gaveta, subcategoría, deuda a la que
         pertenece). Con id edita esa; sin id edita la activa con el mismo nombre o la crea. La subcategoría creditos
-        exige deuda_id. activa=false la desactiva (no se borra). Queda auditado."""
+        exige deuda_id. activa=false la desactiva (no se borra). omitir_periodos (lista de YYYY-MM) salta esos
+        meses sin desactivarla; pausar_hasta (YYYY-MM-DD) la pausa hasta esa fecha. Queda auditado."""
         if id is None and not nombre:
             raise ToolError("pasa el id de la obligación o su nombre")
+        if omitir_periodos is not None:
+            omitir_periodos = [_periodo(p, "omitir_periodos") for p in omitir_periodos]
+        if pausar_hasta is not None:
+            _fecha(pausar_hasta, "pausar_hasta")
         cuerpo = _sin_nulos({"id": id, "name": nombre, "amount": monto, "due_day": dia,
                              **_id_o_codigo(categoria, "category"), **_id_o_codigo(subcategoria, "subcategory"),
-                             "debt_id": deuda_id, "active": activa, "end_date": fecha_fin, "notes": notas})
+                             "debt_id": deuda_id, "active": activa, "end_date": fecha_fin, "notes": notas,
+                             "omit_periods": omitir_periodos, "pause_until": pausar_hasta})
         return escribir("crear_o_editar_obligacion", "recurring_obligations", cuerpo, clave_idempotencia)
 
     def fijar_presupuesto(mes: int, anio: int, categoria: str | int, monto: int, subcategoria: str | int | None = None,
@@ -342,9 +383,77 @@ def register(mcp, ayuda: Ayudantes) -> list:
                              **_id_o_codigo(subcategoria, "subcategory"), "amount_limit": int(monto)})
         return escribir("fijar_presupuesto", "budgets", cuerpo, clave_idempotencia)
 
+    def aplicar_pago_a_obligacion(transaccion_id: int, obligacion_id: int, periodo: str | None = None,
+                                  desaplicar: bool = False, clave_idempotencia: str | None = None) -> dict:
+        """Aplica un movimiento como pago de una obligación recurrente, para el periodo YYYY-MM (por defecto, el
+        vencimiento más cercano sin cubrir). desaplicar=true deshace esa aplicación (no borra el movimiento). Queda
+        auditado."""
+        ayuda.puede_escribir()
+        if periodo is not None:
+            _periodo(periodo)
+        if desaplicar:
+            return escribir("aplicar_pago_a_obligacion", "obligation_payments/unapply",
+                            {"transaction_id": transaccion_id}, clave_idempotencia, derivar_clave=True)
+        cuerpo = _sin_nulos({"transaction_id": transaccion_id, "obligation_id": obligacion_id, "period": periodo})
+        return escribir("aplicar_pago_a_obligacion", "obligation_payments", cuerpo, clave_idempotencia,
+                        derivar_clave=True)
+
+    def registrar_pago_deuda(transaccion_id: int, deuda_id: int, tipo: str = "cuota", intereses: int | None = None,
+                             clave_idempotencia: str | None = None) -> dict:
+        """Registra un movimiento como pago de una deuda. tipo: cuota (por defecto) o abono_capital. intereses es
+        opcional: sin él la API reparte la cuota según la tasa de la deuda. La respuesta (registro) trae el saldo antes
+        y después y el reparto a intereses y capital. Queda auditado."""
+        ayuda.puede_escribir()
+        _tipo_pago(tipo)
+        cuerpo = _sin_nulos({"transaction_id": transaccion_id, "debt_id": deuda_id, "payment_type": tipo,
+                             "interest": intereses})
+        return escribir("registrar_pago_deuda", "debt_payments", cuerpo, clave_idempotencia, derivar_clave=True)
+
+    def crear_o_editar_fuente_de_ingreso(id: int | None = None, nombre: str | None = None, monto: int | None = None,
+                                         moneda: str | None = None, cadencia: str | None = None,
+                                         dia_desde: int | None = None, dia_hasta: int | None = None,
+                                         dias_de_pago: list[int] | None = None, dia_de_semana: int | None = None,
+                                         clasificacion: str | None = None, activa: bool | None = None,
+                                         clave_idempotencia: str | None = None) -> dict:
+        """Crea o edita una fuente de ingreso: monto esperado, moneda, cadencia (monthly|biweekly|weekly...), días en
+        que suele llegar (dia_desde, dia_hasta), dias_de_pago (p. ej. [7, 22] para una quincena), dia_de_semana,
+        clasificacion y activa. Con id edita esa; sin id, la del mismo nombre o la crea. Solo cambia lo que se pasa.
+        Queda auditado."""
+        ayuda.puede_escribir()
+        if id is None and not nombre:
+            raise ToolError("pasa el id de la fuente de ingreso o su nombre")
+        cuerpo = _sin_nulos({"id": id, "name": nombre, "amount": monto, "currency": moneda, "cadence": cadencia,
+                             "expected_day_from": dia_desde, "expected_day_to": dia_hasta,
+                             "payment_days": dias_de_pago, "day_of_week": dia_de_semana,
+                             "classification": clasificacion, "active": activa})
+        return escribir("crear_o_editar_fuente_de_ingreso", "income_sources", cuerpo, clave_idempotencia,
+                        derivar_clave=True)
+
+    def preguntar_al_agente(pregunta: str, transaccion_ids: list[int] | None = None, idioma: str = "es") -> dict:
+        """Pregunta al agente de Ascent (solo lectura, sin memoria entre preguntas), p. ej. por qué se clasificó un
+        movimiento: pasa transaccion_ids para que mire esos. Si pides un cambio, propone cuál herramienta usar; no lo
+        hace. Respuesta: {respuesta, cortado}; cortado=true si llegó a su tope de pasos."""
+        ayuda.need(ayuda.read)
+        if not str(pregunta or "").strip():
+            raise ToolError("escribe una pregunta")
+        from agents import ask_agent
+        api = ayuda.account_api()
+        try:
+            salida = ask_agent.ask(str(pregunta), transaccion_ids, api=api, idioma=idioma)
+        except CromoApiError as e:
+            raise _error(e, ayuda.demo_read_only) from None
+        except httpx.HTTPError:
+            raise ToolError("Ascent no respondió") from None
+        except ToolError:
+            raise
+        except Exception:
+            raise ToolError("el agente no pudo responder; intenta de nuevo") from None
+        return {"respuesta": salida["respuesta"], "cortado": bool(salida["cortado"])}
+
     tools = [listar_transacciones, resumen_periodo, deudas, obligaciones_recurrentes, presupuesto, fuentes_de_ingreso,
              confirmar_transaccion, reclasificar_transaccion, registrar_gasto, registrar_ingreso, crear_o_editar_deuda,
-             crear_o_editar_obligacion, fijar_presupuesto]
+             crear_o_editar_obligacion, fijar_presupuesto, aplicar_pago_a_obligacion, registrar_pago_deuda,
+             crear_o_editar_fuente_de_ingreso, preguntar_al_agente]
     for tool in tools:
         mcp.add_tool(tool)
     return tools

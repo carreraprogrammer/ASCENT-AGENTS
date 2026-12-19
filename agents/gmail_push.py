@@ -21,6 +21,7 @@ from datetime import date, datetime, timezone, timedelta
 import httpx
 
 from adapters.rails_http import BASE_URL as API_BASE_URL, build_auth_headers
+from agents.ask_agent import MAX_REASONING_CHARS
 from agents.card_emails import parse_card_email
 from services.llm_factory import build_llm_provider, resolve_llm_model
 from services.usd_adapters import parse_email as parse_currency_email
@@ -250,6 +251,14 @@ def _prepare_transaction(inp: dict) -> tuple[dict, str | None, str | None]:
         if value
     )
     payload["source"] = "gmail"
+    # ASC-14: el razonamiento breve de la clasificación se guarda recortado; sin razonamiento no se inventa uno.
+    meta = payload.get("metadata")
+    if isinstance(meta, dict) and "classification_reasoning" in meta:
+        reasoning = meta["classification_reasoning"]
+        if isinstance(reasoning, str) and reasoning.strip():
+            meta["classification_reasoning"] = reasoning.strip()[:MAX_REASONING_CHARS]
+        else:
+            del meta["classification_reasoning"]
     guard_reason = transaction_guard_reason(raw_text)
     if guard_reason:
         logger.info(
@@ -549,7 +558,9 @@ TOOLS = [
                 "source":           {"type": "string", "enum": ["gmail"]},
                 "metadata":         {
                     "type": "object",
-                    "description": "OBLIGATORIO: incluir source_event_id con el message id del correo."
+                    "description": "OBLIGATORIO: incluir source_event_id con el message id del correo. "
+                                   "Incluí también classification_reasoning: por qué la clasificaste así, en una "
+                                   "frase de máximo 280 caracteres (comercio, patrón del historial, duda)."
                 },
             },
             "required": ["date", "concept", "amount", "transaction_type", "status", "metadata"],
@@ -573,6 +584,8 @@ Reglas críticas:
   correos distintos — eso es tu responsabilidad.
 - SIEMPRE incluir metadata.source_event_id = id del correo (campo "id" de cada email).
 - SIEMPRE incluir metadata.raw_text y metadata.subject con el texto fuente relevante.
+- SIEMPRE incluir metadata.classification_reasoning: una frase breve (máximo 280 caracteres) de por qué
+  clasificaste así (comercio, patrón del historial o duda). No lo inventes si no clasificaste.
 - source SIEMPRE es "gmail".
 - Si menciona débito/Nequi/transferencia: payment_source="debit".
 - Clasificación con memoria de patrones — el historial del usuario decide, no tu intuición:

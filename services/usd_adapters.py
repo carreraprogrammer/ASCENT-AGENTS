@@ -84,10 +84,23 @@ def _sender_domain(email: dict) -> str:
     return addr.rsplit("@", 1)[1].lower() if "@" in addr else ""
 
 
+# ASC-14: una tasa de cambio citada ("Tasa: USD 3.700,00", "COP 3,700.00 per USD") no es un monto enviado ni recibido.
+# Regla general por contexto (sin patrones de proveedor): la palabra de tasa justo antes del número, en la misma frase,
+# o "por/per USD" justo después.
+_RATE_BEFORE = re.compile(r"(?:tasa|rate|trm|cotizaci[óo]n|tipo\s+de\s+cambio)[^\d\n.,;]{0,30}$", re.IGNORECASE)
+_RATE_AFTER = re.compile(r"\s*(?:per|por|/|x)\s*(?:1\s*)?(?:USD|US\$|d[óo]lar|dollar)", re.IGNORECASE)
+
+
+def _is_quoted_rate(text: str, match: re.Match) -> bool:
+    return bool(_RATE_BEFORE.search(text[max(0, match.start() - 45):match.start()])
+                or _RATE_AFTER.match(text, match.end()))
+
+
 def _first(patterns, text: str) -> float | None:
     for pattern in patterns:
-        match = pattern.search(text)
-        if match:
+        for match in pattern.finditer(text):
+            if _is_quoted_rate(text, match):
+                continue
             value = parse_amount(match.group(1))
             if value:
                 return value
