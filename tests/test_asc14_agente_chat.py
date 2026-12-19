@@ -9,7 +9,7 @@ Contrato asumido (modulo nuevo agents/ask_agent.py):
       llama provider.run_agent(...) sin prior_messages y con max_iterations=MAX_ITERATIONS
   tool_map["get_transaccion"]({"id": N}) -> {"id", "concepto", "categoria", "subcategoria", "razonamiento"}; sin
       metadata.classification_reasoning devuelve "sin razonamiento guardado" ("no saved reasoning" con idioma en)
-  GET cromo/transactions/:id de ascent-api -> {"data": {..., "metadata": {...}}}
+  GET cromo/transactions/:id de ascent-api -> {"data": {..., "classification_reasoning": str | null}} (primer nivel)
 El razonamiento lo escribe el modelo en metadata.classification_reasoning al clasificar (agents/gmail_push.py) y
 _prepare_transaction lo recorta a MAX_REASONING_CHARS. El modelo es un doble."""
 import re
@@ -43,9 +43,10 @@ class ApiLectura:
 
 
 def fila(id_, razon=None):
-    metadata = {"classification_reasoning": razon} if razon else {}
+    """GET cromo/transactions/:id: classification_reasoning es un campo de primer nivel de data (null si no hay)."""
     return {"id": id_, "concept": "COMIDA RAPIDA", "amount": 25000, "transaction_type": "expense",
-            "category": {"name": "Flexible"}, "subcategory": {"name": "Comida"}, "metadata": metadata}
+            "category": {"name": "Flexible"}, "subcategory": {"name": "Comida"}, "metadata": {},
+            "classification_reasoning": razon}
 
 
 class Modelo:

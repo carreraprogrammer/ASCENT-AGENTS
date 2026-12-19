@@ -42,6 +42,31 @@ def test_tcw_asc14_ca5_the_conversion_reads_the_sent_dollars_and_the_received_pe
     assert (event.amount, event.to_amount) == (ESPERADO["usd"], ESPERADO["cop"])
 
 
+@pytest.mark.parametrize("frase", [
+    "Se aplicó la TRM del día, enviaste USD 100 y recibiste COP 370.000.",
+    "Con la TRM del día, enviaste USD 100 y recibiste COP 370.000.",
+    "Aplicamos la tasa de hoy. Enviaste USD 100 y recibiste COP 370.000.",
+    "Cotización del día; enviaste USD 100 y recibiste COP 370.000.",
+    "Tipo de cambio del día de hoy: enviaste USD 100 y recibiste COP 370.000.",
+], ids=["trm-coma", "con-trm-coma", "tasa-punto", "cotizacion-punto-y-coma", "tipo-de-cambio-dos-puntos-verbo"])
+def test_tcw_asc14_ca5_a_rate_word_in_another_clause_does_not_hide_the_sent_dollars(frase):
+    """ASC-14 CA5: la palabra tasa/TRM en otra clausula (separada por coma, punto, punto y coma o por un verbo) no
+    esconde el monto enviado: USD 100 se conserva; la tasa citada (USD 3.700,00 / COP 3,700.00 per USD) sigue ignorada."""
+    email = {"id": "c-1", "from": "Banco Ficticio <avisos@banco-ficticio.example>",
+             "subject": "Monetización de divisas completada", "body": frase}
+    event = parse_email(email)
+    assert event is not None and event.kind == "conversion"
+    assert (event.amount, event.to_amount) == (100.0, 370000.0)
+
+
+def test_tcw_asc14_ca5_a_quoted_rate_in_the_same_clause_is_still_ignored():
+    """ASC-14 CA5: contraste con lo anterior: 'Tasa aplicada: USD 3.700,00' (misma clausula) no es el monto."""
+    email = {"id": "c-2", "from": "Banco Ficticio <avisos@banco-ficticio.example>", "subject": "Monetización",
+             "body": "Tasa aplicada: USD 3.700,00. Enviaste 100 USD y recibiste COP 370.000."}
+    event = parse_email(email)
+    assert (event.amount, event.to_amount) == (100.0, 370000.0)
+
+
 def _api_falsa(saldo_usd: float, tasa: int):
     """Doble de POST /account_transfers con la formula de CreateAccountTransfer: costo = from x TRM - to."""
     estado = {"usd": saldo_usd, "traslados": [], "costos": []}
