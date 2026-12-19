@@ -59,7 +59,7 @@ def build_tool_map(api, idioma: str = "es") -> dict:
     def get_transaccion(args: dict) -> dict:
         tid = int(args["id"])
         t = (api.cromo_get(f"transactions/{tid}", {}) or {}).get("data") or {}
-        razon = ((t.get("metadata") or {}).get("classification_reasoning") or "").strip()
+        razon = (t.get("classification_reasoning") or "").strip()
         return {"id": t.get("id", tid), "concepto": t.get("concept"), "monto": t.get("amount"),
                 "tipo": t.get("transaction_type"), "categoria": (t.get("category") or {}).get("name"),
                 "subcategoria": (t.get("subcategory") or {}).get("name"),
