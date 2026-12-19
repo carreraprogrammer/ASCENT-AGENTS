@@ -16,23 +16,10 @@ import re
 
 import pytest
 
-import importlib
-
-from agents import gmail_push
+from agents import ask_agent, gmail_push
 from tests.test_cromo_herramientas import (DEMO_ID, OWNER_ID, CromoApi, brain_token, call, make_client, payload)
 
-class _ModuloPerezoso:
-    """agents.ask_agent se importa al usarlo: sin el modulo cada prueba falla por si sola (no la coleccion entera)."""
-
-    def __getattr__(self, nombre):
-        return getattr(importlib.import_module("agents.ask_agent"), nombre)
-
-    def __setattr__(self, nombre, valor):
-        setattr(importlib.import_module("agents.ask_agent"), nombre, valor)
-
-
-ask_agent = _ModuloPerezoso()
-RAZON ="Comercio de comida rapida; el patron del usuario lo manda a comida (3 de 3)."
+RAZON = "Comercio de comida rapida; el patron del usuario lo manda a comida (3 de 3)."
 
 
 class ApiLectura:
