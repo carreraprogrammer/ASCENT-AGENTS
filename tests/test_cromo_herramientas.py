@@ -147,7 +147,11 @@ def test_the_manifest_lists_exactly_the_server_tools_with_their_access():
     listed = {t["name"]: t["access"] for t in MANIFEST["tools"]}
     assert set(listed) == names
     assert {n for n, a in listed.items() if a == "write"} == WRITE_TOOLS | {"crear_cuenta", "registrar_saldo_inicial",
-                                                                          "convertir_en_traslado"}
+                                                                          "convertir_en_traslado",
+                                                                          # ASC-14: las 3 de escritura nuevas
+                                                                          "aplicar_pago_a_obligacion",
+                                                                          "registrar_pago_deuda",
+                                                                          "crear_o_editar_fuente_de_ingreso"}
     assert all(t["description"]["es"] and t["description"]["en"] for t in MANIFEST["tools"])
 
 

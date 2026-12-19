@@ -85,6 +85,19 @@ MANIFEST = {
                                "registrado (sin borrarlo).",
                          "en": "Records a transfer between your accounts, or turns a mis-recorded transaction into "
                                "one (without deleting it)."}},
+        # ASC-14: pagos a obligaciones y deudas, fuentes de ingreso y el agente de consulta.
+        {"name": "aplicar_pago_a_obligacion", "access": "write",
+         "description": {"es": "Aplica un movimiento como pago de una obligación (o deshace la aplicación).",
+                         "en": "Applies a transaction as a payment of an obligation (or undoes it)."}},
+        {"name": "registrar_pago_deuda", "access": "write",
+         "description": {"es": "Registra un movimiento como cuota o abono a capital de una deuda.",
+                         "en": "Records a transaction as an installment or principal payment on a debt."}},
+        {"name": "crear_o_editar_fuente_de_ingreso", "access": "write",
+         "description": {"es": "Crea o actualiza una fuente de ingreso: monto, cadencia y días de pago.",
+                         "en": "Creates or updates an income source: amount, cadence and pay days."}},
+        {"name": "preguntar_al_agente", "access": "read",
+         "description": {"es": "Pregunta al agente de Ascent, por ejemplo por qué clasificó un movimiento. Solo lee.",
+                         "en": "Asks Ascent's agent, for example why it classified a transaction. Read only."}},
     ],
     "scope_descriptions": {
         "ascent:read": {"es": "Leer tus finanzas en Ascent: movimientos, resúmenes, deudas, obligaciones, presupuesto "

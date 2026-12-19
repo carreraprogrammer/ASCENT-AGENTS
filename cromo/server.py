@@ -4,6 +4,8 @@ Se monta en /mcp. Solo responde a tokens del cerebro emitidos para Ascent (cromo
 401 con WWW-Authenticate y publica /.well-known/oauth-protected-resource/mcp, que nombra al cerebro como servidor de
 autorización. Herramientas:
 
+  (ASC-14: obligaciones_proximas lee GET upcoming_obligations; preguntar_al_agente es de lectura y las nuevas
+   aplicar_pago_a_obligacion, registrar_pago_deuda y crear_o_editar_fuente_de_ingreso son de escritura)
   lectura (scope ascent:read)    resumen_mes, gasto_por_categoria, obligaciones_proximas, ultimos_movimientos y,
                                  desde ASC-7 (cromo/herramientas.py), listar_transacciones, resumen_periodo, deudas,
                                  obligaciones_recurrentes, presupuesto, fuentes_de_ingreso
@@ -125,6 +127,9 @@ def make_server(api_factory, verifier: BrainTokenVerifier | None = None, issuer:
     mcp = MCPServer("ascent", instructions="Ascent: finanzas personales del dueño. Montos en pesos colombianos.",
                     auth=auth, token_verifier=verifier or BrainTokenVerifier(issuer=issuer, resource=resource))
 
+    ayuda = herramientas.Ayudantes(account_api, in_demo=in_demo, need=need, today=today, read=READ, write=WRITE,
+                                   demo_read_only=DEMO_READ_ONLY)
+
     def periodo(month: int | None, year: int | None) -> tuple[int, int]:
         now = today()
         return int(month or now.month), int(year or now.year)
@@ -164,24 +169,11 @@ def make_server(api_factory, verifier: BrainTokenVerifier | None = None, issuer:
                 for c in sorted(totals, key=totals.get, reverse=True)]
 
     def obligaciones_proximas(dias: int = 15) -> list[dict]:
-        """Obligaciones recurrentes activas que vencen en los próximos `dias` días (por defecto 15)."""
-        need(READ)
-        now, upcoming = today(), []
-        for o in account_api().get_recurring_obligations():
-            attrs = o.get("attributes", o)
-            if not attrs.get("active", True) or not attrs.get("due_day"):
-                continue
-            day = int(attrs["due_day"])
-            for month_offset in (0, 1):
-                year, month = divmod(now.month - 1 + month_offset, 12)
-                try:
-                    due = date(now.year + year, month + 1, day)
-                except ValueError:                         # día 31 en un mes de 30
-                    continue
-                if now <= due <= now + timedelta(days=int(dias)):
-                    upcoming.append({"nombre": attrs.get("name"), "monto": attrs.get("amount"), "vence": due.isoformat()})
-                    break
-        return sorted(upcoming, key=lambda x: x["vence"])
+        """Obligaciones recurrentes que vencen en los próximos `dias` días (por defecto 15). La API ya excluye los
+        periodos cubiertos con un pago, los omitidos y los de una obligación pausada."""
+        filas = ayuda.leer("upcoming_obligations", {"days": int(dias)}).get("data") or []
+        return [{"nombre": o.get("name"), "monto": o.get("amount"), "vence": o.get("due_date"),
+                 "periodo": o.get("period")} for o in filas]
 
     def ultimos_movimientos(cantidad: int = 10) -> list[dict]:
         """Los últimos movimientos del mes en curso (fecha, concepto, categoría, monto, tipo), máximo 50."""
@@ -199,8 +191,6 @@ def make_server(api_factory, verifier: BrainTokenVerifier | None = None, issuer:
     # ASC-7: las herramientas para organizar las finanzas (y registrar_gasto, ahora auditado e idempotente).
     # Sobre ASC-6, las de cuentas (cuentas_y_saldos, crear_cuenta, registrar_saldo_inicial, convertir_en_traslado)
     # en cromo/cuentas.py, con los mismos Ayudantes.
-    ayuda = herramientas.Ayudantes(account_api, in_demo=in_demo, need=need, today=today, read=READ, write=WRITE,
-                                   demo_read_only=DEMO_READ_ONLY)
     herramientas.register(mcp, ayuda)
     cuentas.register(mcp, ayuda)
     return mcp
