@@ -134,6 +134,18 @@ def handle_event(event: CurrencyEvent, email: dict, *, day: date,
                     "tone": "warning",
                 })
             return {"kind": "conversion", "ok": True, "created": False, "needs_review": True}
+        if event.currency == "USD" and float(event.amount) >= float(event.to_amount):
+            # ASC-14: un dólar vale más de un peso; unos dólares >= los pesos es un monto mal leído. No se envía
+            # a la API (crearía un costo de conversión enorme y dejaría la cuenta USD negativa).
+            if ask_review:
+                ask_review({
+                    "title": "Conversión de dólares con montos incoherentes",
+                    "body": (f"Llegó una conversión de {_amount(event.amount)} USD a {_amount(event.to_amount)} COP, "
+                             "pero los dólares no pueden ser más que los pesos. Regístrala como traslado entre tus "
+                             "cuentas con los dos montos correctos."),
+                    "tone": "warning",
+                })
+            return {"kind": "conversion", "ok": True, "created": False, "needs_review": True}
         res = create_transfer(build_transfer(event, email, day))
         return {"kind": "conversion", "transfer": True, **res}
     return {"kind": event.kind, "ok": True, "created": False, "ignored": True}

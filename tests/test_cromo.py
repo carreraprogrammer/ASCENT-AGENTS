@@ -58,6 +58,12 @@ class FakeApi:
     def get_pending_transactions(self):
         return [{"id": "9"}]
 
+    def cromo_get(self, path, params):
+        # ASC-14: obligaciones_proximas lee upcoming_obligations (la API ya excluye periodos cubiertos y omitidos).
+        assert path == "upcoming_obligations", path
+        return {"data": [{"id": 1, "name": "Arriendo", "amount": 1_500_000, "due_date": "2026-12-01",
+                          "period": "2026-12"}]}
+
     def create_transaction(self, payload):
         self.created.append(payload)
         return {"ok": True, "id": "99"}

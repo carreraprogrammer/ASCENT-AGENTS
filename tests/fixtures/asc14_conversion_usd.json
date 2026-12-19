@@ -1,0 +1,25 @@
+{
+  "_nota": "Correos ficticios de conversion USD a COP con montos sinteticos. 70 USD a una tasa de 3.700 COP por USD deberian dar 259.000 COP; el correo entrega 258.000 (costo de conversion real: 1.000). Dos formatos distintos, sin nombres de proveedor reales.",
+  "tasa": 3700,
+  "esperado": {"usd": 70.0, "cop": 258000.0, "costo_real_cop": 1000},
+  "correos": [
+    {
+      "id": "conv-es-tasa-antes",
+      "from": "Banco Ficticio <avisos@banco-ficticio.example>",
+      "subject": "Monetización de divisas completada",
+      "body": "Hola. Tu monetización de divisas se completó. Tasa de cambio aplicada: USD 3.700,00. Enviaste 70 USD y recibiste $258.000 COP en tu cuenta."
+    },
+    {
+      "id": "conv-en-tasa-cop-antes",
+      "from": "Payments Example <no-reply@pagos-ejemplo.example>",
+      "subject": "Your currency conversion is complete",
+      "body": "Currency conversion completed. Exchange rate: COP 3,700.00 per USD. You sold 70.00 USD and received COP 258,000 in your account."
+    },
+    {
+      "id": "conv-es-tabla",
+      "from": "Cuenta Dolares <info@cuenta-usd.example>",
+      "subject": "Monetización exitosa",
+      "body": "Detalle de la monetización\nTasa USD 3.700,00\nMonto enviado: 70 USD\nMonto recibido: COP 258.000"
+    }
+  ]
+}
